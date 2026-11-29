@@ -1,7 +1,7 @@
 ---
 id: BUG-CONSULTA-COLLATIONS-ESTADO
 title: Compatibilidad de colaciones en consulta de radicados
-status: implementing
+status: completed
 risk: low
 ---
 
@@ -15,8 +15,10 @@ instalaciones MariaDB existentes. La expresión directa produce
 # Decisión
 
 Normalizar a `utf8mb4_unicode_ci` únicamente la expresión derivada usada para
-filtrar estados respondidos. No se modifican tablas, datos, migraciones,
-contratos API ni la colación física de columnas históricas.
+filtrar estados respondidos. Cada columna se convierte y colaciona antes de
+combinarla; después se aplican `COALESCE`, `TRIM`, `LOWER` y la comparación con
+`respondido`. No se modifican tablas, datos, migraciones, contratos API ni la
+colación física de columnas históricas.
 
 # Aceptación
 
@@ -26,4 +28,14 @@ contratos API ni la colación física de columnas históricas.
 - Las consultas de catálogos, entregas y estados conservan su comportamiento.
 - Las pruebas de consulta y el build pasan.
 
-La spec permanecerá en `implementing` hasta la revisión humana.
+# Verificación aislada
+
+La prueba MySQL crea una base temporal, confirma `SELECT DATABASE()`, asigna
+colaciones distintas a `radicados.estado` y `radicado_dependencias.estado`, y
+ejecuta la consulta paginada con estados que incluyen espacios y mayúsculas
+mixtas. Comprueba que `TRIM`, `LOWER` y la comparación posterior no producen
+errores de colación y que los estados `Respondido` siguen fuera de pendientes y
+alertas. La base temporal se elimina al finalizar.
+
+La spec queda en `completed` después de la implementación, las verificaciones y
+la revisión humana.

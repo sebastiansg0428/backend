@@ -15,6 +15,14 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     const pool = require('../db');
     entorno.registrarPool(pool);
     await require('../migrations/031_responsable_global_externo').migrar(pool, { aplicar: true });
+    const [[baseActual]] = await pool.execute('SELECT DATABASE() AS nombre');
+    assert.equal(baseActual.nombre, entorno.nombre);
+    await pool.execute(`ALTER TABLE radicados
+        MODIFY estado VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci
+        NOT NULL DEFAULT 'Recibido'`);
+    await pool.execute(`ALTER TABLE radicado_dependencias
+        MODIFY estado VARCHAR(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
+        NOT NULL DEFAULT 'Recibido'`);
     const app = require('../server');
     const { crearSesion, revocarSesiones, hashPassword } = require('../auth');
     const { agregarDias, obtenerFechaLocal } = require('../semaforo');
@@ -74,7 +82,7 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     for (let i = 0; i < 30; i++) {
         await insertar(`${prefijo}-${String(i).padStart(2, '0')}`, dependencias[0], false, i === 6,
             i === 1 ? '2000-01-20' : i === 2 ? agregarDias(hoy, 3) : futuro,
-            i === 4 ? 'Respondido' : 'Recibido', i === 0);
+            i === 4 ? '  rEsPoNdIdO  ' : 'Recibido', i === 0);
     }
     await insertar(`${prefijo}-B`, dependencias[1]);
     const global = `${prefijo}-G`;
@@ -84,7 +92,8 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
         const [resultado] = await pool.execute(
             `INSERT INTO radicado_dependencias(numero_radicado, dependencia_id, estado, fecha_respuesta)
              VALUES (?, ?, ?, ?)`,
-            [global, dependencia, indice === 0 ? 'Respondido' : 'Recibido', indice === 0 ? `${hoy} 09:00:00` : null]);
+            [global, dependencia, indice === 0 ? '  rEsPoNdIdO  ' : 'Recibido',
+                indice === 0 ? `${hoy} 09:00:00` : null]);
         asignaciones.push(resultado.insertId);
     }
     await pool.execute(

@@ -82,6 +82,73 @@ test('pagina mantiene contadores globales, limita detalles y calcula alertas en 
     const consultasCandidatos = consultas.filter(c => c.sql.includes('AS coincide_filtros'));
     assert.equal(consultasCandidatos.length, 2);
     assert.ok(consultasCandidatos.every(c => !c.sql.includes('r.*')));
+    assert.match(consultasCandidatos[0].sql,
+        /NULLIF\(CONVERT\(rd\.estado USING utf8mb4\) COLLATE utf8mb4_unicode_ci, ''\)/);
+    assert.match(consultasCandidatos[0].sql,
+        /CONVERT\(r\.estado USING utf8mb4\) COLLATE utf8mb4_unicode_ci/);
+    assert.match(consultasCandidatos[0].sql,
+        /LOWER\(TRIM\(COALESCE\([\s\S]*\)\)\) COLLATE utf8mb4_unicode_ci\) <> 'respondido'/);
+});
+
+test('semaforo agrupado de global externo responde al flujo global sin alterar asignaciones', async () => {
+    const filas = [
+        {
+            numero_radicado: 'RAD-GLOBAL-RESPONDIDO',
+            destino_todas_dependencias: 1,
+            tipo_comunicacion: 'Externa',
+            requiere_respuesta: 1,
+            dependencia_responsable_id: 4,
+            estado: 'Recibido',
+            respuesta_disponible: 1,
+            radicado_dependencia_id: 1,
+            seguimiento_dependencia_id: 4,
+            seguimiento_dependencia_nombre: 'Oficina de Planeación',
+            seguimiento_estado: 'Respondido',
+            termino_fecha_recepcion: '2026-11-26',
+            termino_dias: 15,
+            termino_tipo_dias: 'habiles',
+            termino_fecha_limite_actual: '2099-01-01'
+        },
+        {
+            numero_radicado: 'RAD-GLOBAL-RESPONDIDO',
+            destino_todas_dependencias: 1,
+            tipo_comunicacion: 'Externa',
+            requiere_respuesta: 1,
+            dependencia_responsable_id: 4,
+            estado: 'Recibido',
+            respuesta_disponible: 1,
+            radicado_dependencia_id: 2,
+            seguimiento_dependencia_id: 5,
+            seguimiento_dependencia_nombre: 'SEDAM',
+            seguimiento_estado: 'Enterado',
+            termino_fecha_recepcion: '2026-11-26',
+            termino_dias: 15,
+            termino_tipo_dias: 'habiles',
+            termino_fecha_limite_actual: '2099-01-01'
+        }
+    ];
+    const connection = {
+        async query() {},
+        async execute(sql) {
+            if (sql.includes('COALESCE(SUM')) return [[{ total: 1, hoy: 0 }]];
+            if (sql.includes('AS coincide_filtros')) return [[]];
+            if (sql.includes('SELECT r.*,')) return [filas];
+            throw new Error('Consulta inesperada: ' + sql);
+        },
+        async commit() {},
+        release() {}
+    };
+
+    const resultado = await consultarPagina(
+        { async getConnection() { return connection; } },
+        { rol: 'administrador', dependencia_id: null },
+        opcionesConsulta({ pagina: '1', presentacion: 'agrupada' })
+    );
+    const global = resultado.radicados[0];
+
+    assert.equal(global.semaforo.nivel, 'completado');
+    assert.equal(global.semaforo.texto, 'Completado');
+    assert.deepEqual(global.asignaciones.map(({ estado }) => estado), ['Respondido', 'Enterado']);
 });
 
 test('calcula respuesta interna pendiente solo para radicados respondidos', () => {

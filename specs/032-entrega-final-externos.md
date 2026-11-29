@@ -66,6 +66,9 @@ entrega acreditada y el radicado pasa a `Entregado`.
 - La presentación agrupada expone en `resumen_global` los contadores
   `respondidas`, `enteradas`, `recibidas`, `en_tramite` y `pendientes`,
   derivados de las asignaciones actuales sin alterar sus estados.
+- Para un global externo agrupado, la existencia de la respuesta única hace que
+  el semáforo global sea Completado desde Respondido; este cálculo no reemplaza
+  ni modifica los estados individuales de las asignaciones no responsables.
 - Solo Ventanilla y Administrador pueden registrar la entrega final del global.
 
 # Permisos

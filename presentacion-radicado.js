@@ -1,5 +1,6 @@
 const calcularSemaforoBackend = require('./semaforo');
 const { obtenerTiempoRespuesta } = require('./plazos');
+const { esGlobalExterno } = require('./globales');
 
 function presentarRadicadoEnFecha(radicado, fechaActual) {
     const {
@@ -35,7 +36,13 @@ function presentarRadicadoEnFecha(radicado, fechaActual) {
             dias: termino_dias, tipo_dias: termino_tipo_dias
         });
     }
-    return { ...radicadoConTermino, semaforo: calcularSemaforoBackend(radicadoConTermino, fechaActual) };
+    const radicadoParaSemaforo = esGlobalExterno(datos) && Number(datos.respuesta_disponible) === 1
+        ? { ...radicadoConTermino, estado: 'Respondido' }
+        : radicadoConTermino;
+    return {
+        ...radicadoConTermino,
+        semaforo: calcularSemaforoBackend(radicadoParaSemaforo, fechaActual)
+    };
 }
 
 function presentarRadicado(radicado) {

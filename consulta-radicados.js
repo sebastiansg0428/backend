@@ -2,7 +2,7 @@ const { filtroDependencia } = require('./auth');
 const { agregarDias, obtenerFechaLocal } = require('./semaforo');
 const { revertirTrasError } = require('./transacciones');
 const { presentarRadicadoEnFecha } = require('./presentacion-radicado');
-const { resumirAsignaciones } = require('./globales');
+const { esGlobalExterno, resumirAsignaciones } = require('./globales');
 
 const FROM = `FROM radicados AS r
     LEFT JOIN radicado_dependencias rd
@@ -37,6 +37,11 @@ const CLASE = `CASE
     WHEN LOWER(COALESCE(NULLIF(r.tipo_comunicacion, ''), r.tipo_documento, '')) LIKE '%interna%' THEN 'interna'
     WHEN LOWER(COALESCE(NULLIF(r.tipo_comunicacion, ''), r.tipo_documento, '')) LIKE '%externa%' THEN 'externa'
     ELSE 'sin-tipo' END`;
+const ESTADO_NORMALIZADO = `LOWER(TRIM(COALESCE(
+    NULLIF(CONVERT(rd.estado USING utf8mb4) COLLATE utf8mb4_unicode_ci, ''),
+    CONVERT(r.estado USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+    ''
+))) COLLATE utf8mb4_unicode_ci`;
 
 function opcionesConsulta(query) {
     const entero = (campo, defecto, maximo) => {
@@ -101,6 +106,20 @@ function agruparRadicados(rows) {
     }));
 }
 
+function presentarSemaforoAgrupado(row, presentar) {
+    if (!esGlobalExterno(row) || Number(row.respuesta_disponible) !== 1) {
+        return presentar(row).semaforo;
+    }
+
+    const estadoGlobal = String(row.estado || '').trim().toLowerCase() === 'entregado'
+        ? 'Entregado' : 'Respondido';
+    return presentar({
+        ...row,
+        estado: estadoGlobal,
+        seguimiento_estado: null
+    }).semaforo;
+}
+
 function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
     const permiso = filtroDependencia(usuario);
     const seguimiento = usuario.rol === 'funcionario' ? usuario.dependencia_id : null;
@@ -160,8 +179,7 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         const cuartoHabil = agregarDias(hoy, 4, 'habiles');
         const cuartoCalendario = agregarDias(hoy, 4, 'calendario');
         const candidatos = `COALESCE(r.requiere_respuesta, 1) <> 0
-            AND (LOWER(CONVERT(TRIM(COALESCE(NULLIF(rd.estado, ''), r.estado, '')) USING utf8mb4))
-                COLLATE utf8mb4_unicode_ci) <> 'respondido'
+            AND (${ESTADO_NORMALIZADO}) <> 'respondido'
             AND (CASE WHEN r.destino_todas_dependencias = 1
                  THEN rd.fecha_respuesta ELSE rt.fecha_respuesta END) IS NULL
             AND (COALESCE(rt.fecha_limite_actual, rt.fecha_limite_inicial) IS NULL
@@ -222,7 +240,9 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
                 [...valoresBase, ...valoresFiltro, opciones.limite, inicio]);
         }
         const datos = opciones.presentacion === 'agrupada'
-            ? rows.map(row => row.global_agrupado ? { ...row, semaforo: presentar(row).semaforo } : presentar(row))
+            ? rows.map(row => row.global_agrupado
+                ? { ...row, semaforo: presentarSemaforoAgrupado(row, presentar) }
+                : presentar(row))
             : rows.map(presentar);
         if (!soloAlertas && opciones.presentacion === 'agrupada') resumen.total = total;
         await connection.commit();

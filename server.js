@@ -1816,6 +1816,17 @@ app.post(
                      fecha_respuesta = COALESCE(fecha_respuesta, CURRENT_TIMESTAMP) WHERE id = ?`,
                     [idAsignacion]
                 );
+                if (radicados[0].destino_todas_dependencias && esGlobalExterno(radicados[0])) {
+                    // El estado de cada asignación sigue siendo independiente,
+                    // pero el radicado padre debe reflejar el flujo global para
+                    // que Ventanilla/Administrador puedan consultar y entregar
+                    // la respuesta única.
+                    await connection.execute(
+                        `UPDATE radicados SET estado = 'Respondido'
+                         WHERE numero_radicado = ? AND estado NOT IN ('Entregado')`,
+                        [numeroRadicado]
+                    );
+                }
             } else {
                 await connection.execute("UPDATE radicados SET estado = 'Respondido' WHERE numero_radicado = ?", [numeroRadicado]);
                 await connection.execute(

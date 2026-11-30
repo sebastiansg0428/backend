@@ -120,6 +120,43 @@ function presentarSemaforoAgrupado(row, presentar) {
     }).semaforo;
 }
 
+function presentarAlertaEnFecha(row, fechaActual) {
+    const esAsignacionGlobal = Boolean(row.destino_todas_dependencias && row.radicado_dependencia_id);
+    if (!esAsignacionGlobal) return presentarRadicadoEnFecha(row, fechaActual);
+
+    return presentarRadicadoEnFecha({
+        ...row,
+        // En alertas el plazo se consulta por dependencia; una respuesta de otra
+        // asignacion no debe convertir esta asignacion pendiente en completada.
+        estado: row.seguimiento_estado || row.estado,
+        respuesta_disponible: 0
+    }, fechaActual);
+}
+
+function presentarRadicadoAgrupado(row, fechaActual, presentar) {
+    const presentado = presentarRadicadoEnFecha({
+        ...row,
+        // La primera fila de un grupo puede pertenecer a cualquier dependencia;
+        // el estado global y sus asignaciones deben conservarse por separado.
+        seguimiento_estado: null,
+        seguimiento_fecha_respuesta: null,
+        seguimiento_fecha_enterado: null
+    }, fechaActual);
+    return {
+        ...row,
+        fecha_recepcion: presentado.fecha_recepcion,
+        termino_dias_aplicado: presentado.termino_dias_aplicado,
+        tipo_dias_aplicado: presentado.tipo_dias_aplicado,
+        fundamento_legal_aplicado: presentado.fundamento_legal_aplicado,
+        fecha_limite_inicial: presentado.fecha_limite_inicial,
+        fecha_limite_actual: presentado.fecha_limite_actual,
+        tipo_tramite: presentado.tipo_tramite,
+        tipo_tramite_codigo: presentado.tipo_tramite_codigo,
+        tiempo_de_respuesta: presentado.tiempo_de_respuesta,
+        semaforo: presentarSemaforoAgrupado(row, presentar)
+    };
+}
+
 function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
     const permiso = filtroDependencia(usuario);
     const seguimiento = usuario.rol === 'funcionario' ? usuario.dependencia_id : null;
@@ -158,6 +195,7 @@ function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
 async function consultarPagina(pool, usuario, opciones, dependenciaId = null, soloAlertas = false) {
     const ahora = new Date();
     const presentar = row => presentarRadicadoEnFecha(row, ahora);
+    const presentarAlerta = row => presentarAlertaEnFecha(row, ahora);
     const hoy = obtenerFechaLocal(ahora, 'fecha actual');
     const filtros = construirFiltros(usuario, opciones, hoy, dependenciaId);
     const { base, valoresBase, filtro, valoresFiltro } = filtros;
@@ -202,7 +240,7 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
              ${ORDEN}`,
             [...valoresFiltro, ...valoresBase, cuartoHabil, cuartoCalendario]);
         for (const row of candidatosRows) {
-            const nivel = presentar(row).semaforo.nivel;
+            const nivel = presentarAlerta(row).semaforo.nivel;
             if (!['alerta', 'vencido'].includes(nivel)) continue;
             resumen.criticos++;
             if (!Number(row.coincide_filtros)) continue;
@@ -241,9 +279,9 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         }
         const datos = opciones.presentacion === 'agrupada'
             ? rows.map(row => row.global_agrupado
-                ? { ...row, semaforo: presentarSemaforoAgrupado(row, presentar) }
+                ? presentarRadicadoAgrupado(row, ahora, presentar)
                 : presentar(row))
-            : rows.map(presentar);
+            : rows.map(soloAlertas ? presentarAlerta : presentar);
         if (!soloAlertas && opciones.presentacion === 'agrupada') resumen.total = total;
         await connection.commit();
         enTransaccion = false;

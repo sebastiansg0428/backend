@@ -3,6 +3,9 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const { once } = require('node:events');
 const { randomUUID, createHash } = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const pool = require('../db');
 const { verificar, migrarFechaRealEntrega } = require('../migrations/029_fecha_real_entrega');
 const { crearRouterEntregas, validarRegistro } = require('../entregas-respuesta');
@@ -105,6 +108,7 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
                 if (sql.includes('UNIX_TIMESTAMP(fecha_envio)')) return [[{ fecha_respuesta_epoch: referenciaEpoch }]];
                 if (sql.includes('SELECT id FROM respuestas_radicado')) return [[{ id: 10 }]];
                 if (sql.includes('SELECT id,respuesta_id,huella')) return [filas.filter(f => f.clave === v[1])];
+                if (sql.includes('SELECT actor_id,respuesta_id,resultado,anulado_en_utc')) return [filas.filter(f => f.clave === v[0])];
                 if (sql.includes('SELECT registro_id FROM entregas_confirmacion')) return [
                     filas.some(f => f.id === v[0] && f.contrato !== 1) ? [{ registro_id: v[0] }] : [],
                 ];
@@ -118,7 +122,7 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
                     assert.equal(v.length, 11);
                     filas.push({ id, respuesta_id: v[0], canal: v[1], resultado: v[2],
                         destinatario: v[3], destino: v[4], fecha_actuacion_utc: v[5], observaciones: v[6],
-                        actor_nombre: v[8], clave: v[9], huella: v[10], creado_en_utc: '2026-11-10 20:00:00.000000',
+                        actor_id: 1, actor_nombre: v[8], clave: v[9], huella: v[10], creado_en_utc: '2026-11-10 20:00:00.000000',
                         anulado_en_utc: null, anulador_nombre: null, motivo_anulacion: null });
                     return [{ insertId: id }];
                 }
@@ -145,10 +149,12 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
         };
     });
     const app = express();
+    const uploadDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ventanilla-entregas-'));
+    t.after(() => fs.rm(uploadDir, { recursive: true, force: true }));
     app.use(express.json(), (req, res, next) => {
         req.usuario = { id: 1, rol, nombre: 'Actor fixture', dependencia_id: rol === 'funcionario' ? 3 : null };
         next();
-    }, crearRouterEntregas(require('node:os').tmpdir()));
+    }, crearRouterEntregas(uploadDir));
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     t.after(() => new Promise(resolve => server.close(resolve)));
@@ -161,6 +167,37 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
         Object.entries(body).forEach(([k, v]) => form.append(k, v));
         return fetch(base, { method: 'POST', body: form });
     };
+    const { PDFDocument } = require('pdf-lib');
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    const bytes = Buffer.from(await pdf.save());
+    const pdfCifrado = await PDFDocument.create();
+    pdfCifrado.addPage();
+    pdfCifrado.context.trailerInfo.Encrypt = pdfCifrado.context.obj({ Filter: 'Standard' });
+    const bytesCifrados = Buffer.from(await pdfCifrado.save({ useObjectStreams: false }));
+    const validarArchivos = archivos => {
+        const form = new FormData();
+        for (const archivo of archivos) form.append('archivos',
+            new Blob([archivo.bytes], { type: archivo.tipo || 'application/pdf' }), archivo.nombre);
+        return fetch(`${base}/validar-archivos`, { method: 'POST', body: form });
+    };
+    let prevalidacion = await validarArchivos([{ bytes, nombre: 'valido.pdf' }]);
+    assert.equal(prevalidacion.status, 200, await prevalidacion.clone().text());
+    assert.deepEqual((await prevalidacion.json()).archivos, [{ nombre_archivo: 'valido.pdf', tamano_bytes: bytes.length }]);
+    prevalidacion = await validarArchivos([{ bytes: Buffer.from('%PDF-1.4\n%%EOF'), nombre: 'corrupto.pdf' }]);
+    assert.equal(prevalidacion.status, 400);
+    assert.match((await prevalidacion.json()).message, /corrupto\.pdf|PDF v[aá]lido/i);
+    prevalidacion = await validarArchivos([{ bytes: bytesCifrados, nombre: 'protegido.pdf' }]);
+    assert.equal(prevalidacion.status, 400);
+    assert.match((await prevalidacion.json()).message, /cifrado|protegido/i);
+    prevalidacion = await validarArchivos(Array.from({ length: 6 }, (_, i) => ({ bytes, nombre: `exceso-${i}.pdf` })));
+    assert.equal(prevalidacion.status, 400);
+    assert.match((await prevalidacion.json()).message, /m[aá]ximo 5/i);
+    prevalidacion = await validarArchivos([{ bytes: Buffer.alloc(10 * 1024 * 1024 + 1), nombre: 'grande.pdf' }]);
+    assert.equal(prevalidacion.status, 400);
+    assert.match((await prevalidacion.json()).message, /10 MB/i);
+    assert.equal(filas.length, 0);
+    await assert.rejects(() => fs.access(path.join(uploadDir, 'entregas')), { code: 'ENOENT' });
     const normal = datos();
     for (const invalida of [null, undefined, 'no-es-fecha', 0]) {
         referenciaEpoch = invalida;
@@ -174,6 +211,12 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
     let response = await post(normal);
     assert.equal(response.status, 201, await response.clone().text());
     const registro = (await response.json()).registro;
+    let consultaIntento = await fetch(`${base}/intentos/${normal.clave}`);
+    assert.equal(consultaIntento.status, 200);
+    assert.deepEqual(await consultaIntento.json(), { success: true, registrado: true, entrega_final_vigente: false });
+    consultaIntento = await fetch(`${base}/intentos/${randomUUID()}`);
+    assert.equal(consultaIntento.status, 200);
+    assert.deepEqual(await consultaIntento.json(), { success: true, registrado: false, entrega_final_vigente: false });
     assert.equal(registro.fecha_actuacion_utc, '2026-01-06 15:00:00.000');
     assert.notEqual(registro.fecha_actuacion_utc, registro.creado_en_utc);
     assert.equal(registro.fecha_real_declarada, true);
@@ -207,6 +250,7 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
     assert.ok(sqlLeido.filter(s => s.includes('ORDER BY fecha_actuacion_utc DESC,id DESC')).length >= 2);
     rol = 'funcionario';
     assert.equal((await post(datos())).status, 403);
+    assert.equal((await fetch(`${base}/intentos/${normal.clave}`)).status, 403);
     assert.equal((await fetch(base)).status, 200);
     rol = 'administrador'; romperAuditoria = true;
     const cantidad = filas.length;

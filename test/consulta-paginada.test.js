@@ -90,6 +90,45 @@ test('pagina mantiene contadores globales, limita detalles y calcula alertas en 
         /LOWER\(TRIM\(COALESCE\([\s\S]*\)\)\) COLLATE utf8mb4_unicode_ci\) <> 'respondido'/);
 });
 
+test('alertas de un global externo usan el estado de la asignacion consultada', async () => {
+    const hoy = obtenerFechaLocal(new Date(), 'hoy');
+    const pendiente = {
+        numero_radicado: 'RAD-GLOBAL-ALERTA', destino_todas_dependencias: 1,
+        radicado_dependencia_id: 10, seguimiento_estado: 'Recibido', estado: 'Recibido',
+        requiere_respuesta: 1, respuesta_disponible: 1, termino_fecha_recepcion: hoy,
+        termino_dias: 2, termino_tipo_dias: 'calendario',
+        termino_fecha_limite_actual: agregarDias(hoy, 2), coincide_filtros: 1
+    };
+    const respondida = {
+        ...pendiente, numero_radicado: 'RAD-GLOBAL-COMPLETO', radicado_dependencia_id: 11,
+        seguimiento_estado: 'Respondido', coincide_filtros: 1
+    };
+    const connection = {
+        async query() {},
+        async execute(sql) {
+            if (sql.includes('AS coincide_filtros')) return [[pendiente, respondida]];
+            if (sql.includes('SELECT r.*,')) return [[pendiente]];
+            throw new Error('Consulta inesperada: ' + sql);
+        },
+        async commit() {},
+        release() {}
+    };
+
+    const resultado = await consultarPagina(
+        { async getConnection() { return connection; } },
+        { rol: 'administrador', dependencia_id: null },
+        opcionesConsulta({ pagina: '1' }), 3, true
+    );
+
+    assert.equal(resultado.total, 1);
+    assert.equal(resultado.alertas.length, 1);
+    assert.equal(resultado.alertas[0].numero_radicado, 'RAD-GLOBAL-ALERTA');
+    assert.ok(['alerta', 'vencido'].includes(resultado.alertas[0].semaforo.nivel));
+    assert.notEqual(resultado.alertas[0].semaforo.nivel, 'completado');
+    assert.equal(resultado.por_vencer, 1);
+    assert.equal(resultado.vencidos, 0);
+});
+
 test('semaforo agrupado de global externo responde al flujo global sin alterar asignaciones', async () => {
     const filas = [
         {
@@ -105,9 +144,10 @@ test('semaforo agrupado de global externo responde al flujo global sin alterar a
             seguimiento_dependencia_nombre: 'Oficina de Planeación',
             seguimiento_estado: 'Respondido',
             termino_fecha_recepcion: '2026-11-26',
-            termino_dias: 15,
-            termino_tipo_dias: 'habiles',
-            termino_fecha_limite_actual: '2099-01-01'
+            termino_dias: 2,
+            termino_tipo_dias: 'calendario',
+            termino_fecha_limite_inicial: '2026-12-01',
+            termino_fecha_limite_actual: '2026-12-01'
         },
         {
             numero_radicado: 'RAD-GLOBAL-RESPONDIDO',
@@ -122,8 +162,22 @@ test('semaforo agrupado de global externo responde al flujo global sin alterar a
             seguimiento_dependencia_nombre: 'SEDAM',
             seguimiento_estado: 'Enterado',
             termino_fecha_recepcion: '2026-11-26',
-            termino_dias: 15,
-            termino_tipo_dias: 'habiles',
+            termino_dias: 2,
+            termino_tipo_dias: 'calendario',
+            termino_fecha_limite_inicial: '2026-12-01',
+            termino_fecha_limite_actual: '2026-12-01'
+        },
+        {
+            numero_radicado: 'RAD-INDIVIDUAL',
+            destino_todas_dependencias: 0,
+            tipo_comunicacion: 'Externa',
+            requiere_respuesta: 1,
+            estado: 'Recibido',
+            respuesta_disponible: 0,
+            termino_fecha_recepcion: '2026-11-26',
+            termino_dias: 2,
+            termino_tipo_dias: 'calendario',
+            termino_fecha_limite_inicial: '2099-01-01',
             termino_fecha_limite_actual: '2099-01-01'
         }
     ];
@@ -145,10 +199,18 @@ test('semaforo agrupado de global externo responde al flujo global sin alterar a
         opcionesConsulta({ pagina: '1', presentacion: 'agrupada' })
     );
     const global = resultado.radicados[0];
+    const individual = resultado.radicados.find(({ numero_radicado }) => numero_radicado === 'RAD-INDIVIDUAL');
 
+    assert.equal(global.estado, 'Recibido');
+    assert.equal(global.fecha_limite_inicial, '2026-12-01');
+    assert.equal(global.fecha_limite_actual, '2026-12-01');
+    assert.equal(global.tiempo_de_respuesta, '2 días calendario');
     assert.equal(global.semaforo.nivel, 'completado');
     assert.equal(global.semaforo.texto, 'Completado');
     assert.deepEqual(global.asignaciones.map(({ estado }) => estado), ['Respondido', 'Enterado']);
+    assert.equal(individual.estado, 'Recibido');
+    assert.equal(individual.fecha_limite_actual, '2099-01-01');
+    assert.equal(individual.semaforo.nivel, 'a_tiempo');
 });
 
 test('calcula respuesta interna pendiente solo para radicados respondidos', () => {

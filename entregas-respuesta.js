@@ -13,6 +13,7 @@ const { verificar: verificar029 } = require('./migrations/029_fecha_real_entrega
 
 const fallo = (status, message) => Object.assign(new Error(message), { status });
 const sha = contenido => createHash('sha256').update(contenido).digest('hex');
+const CLAVE_UUID_V4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const COLUMNAS = `id,respuesta_id,canal,resultado,destinatario,destino,
     DATE_FORMAT(fecha_actuacion_utc, '%Y-%m-%d %H:%i:%s.%f') AS fecha_actuacion_utc,
     observaciones,actor_nombre,creado_en_utc,anulado_en_utc,anulador_nombre,motivo_anulacion`;
@@ -35,7 +36,7 @@ async function fechaRespuestaEpoch(c, respuesta) {
     return Number(valor);
 }
 function validarCampos(body) {
-    if (typeof body.clave !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(body.clave)) throw fallo(400, 'Clave de intento UUID v4 invalida.');
+    if (typeof body.clave !== 'string' || !CLAVE_UUID_V4.test(body.clave)) throw fallo(400, 'Clave de intento UUID v4 invalida.');
     if (!['correo_electronico', 'presencial', 'mensajeria'].includes(body.canal) ||
         !['enviado', 'entrega_acreditada', 'intento_fallido'].includes(body.resultado)) throw fallo(400, 'Canal o resultado invalido.');
     const destino = texto(body.destino, 'Destino', 1, 500);
@@ -176,6 +177,10 @@ async function documentosRespuesta(c, respuesta, uploadDir) {
 function crearRouterEntregas(uploadDir) {
     const router = express.Router();
     const carpeta = path.join(uploadDir, 'entregas');
+    const validarArchivos = multer({
+        storage: multer.memoryStorage(),
+        ...opcionesCargaPdf,
+    }).array('archivos', 5);
     const carga = multer({
         ...opcionesCargaPdf,
         storage: multer.diskStorage({
@@ -194,6 +199,31 @@ function crearRouterEntregas(uploadDir) {
             next();
         } catch (error) { next(error); }
     });
+    router.post(`${base}/validar-archivos`, permitirRoles('ventanilla', 'administrador'), (req, res, next) => {
+        validarArchivos(req, res, async error => {
+            if (error) {
+                if (error instanceof multer.MulterError) {
+                    const mensaje = error.code === 'LIMIT_FILE_COUNT'
+                        ? 'Puedes adjuntar máximo 5 archivos PDF.'
+                        : error.code === 'LIMIT_FILE_SIZE'
+                            ? 'Cada PDF debe pesar máximo 10 MB.'
+                            : 'No se pudieron procesar los archivos adjuntos. Revisa los campos y límites de la carga.';
+                    return next(fallo(400, mensaje));
+                }
+                if (error.code === 'PDF_TIPO_INVALIDO') return next(fallo(400, error.message));
+                return next(fallo(400, error.message || 'No se pudieron validar los archivos PDF.'));
+            }
+            try {
+                const archivos = [];
+                for (const archivo of req.files || []) {
+                    const errorPdf = await validarContenidoPdf(archivo.buffer);
+                    if (errorPdf) throw fallo(400, `El archivo "${archivo.originalname}" no es válido: ${errorPdf}`);
+                    archivos.push({ nombre_archivo: archivo.originalname, tamano_bytes: archivo.size });
+                }
+                res.json({ success: true, archivos });
+            } catch (errorPdf) { next(errorPdf); }
+        });
+    });
     router.get(`${base}/documentos-respuesta`, async (req, res, next) => {
         let c;
         try {
@@ -204,6 +234,22 @@ function crearRouterEntregas(uploadDir) {
             const fechaRespuesta = await fechaRespuestaEpoch(c, respuesta);
             res.json({ success: true, fecha_respuesta_epoch: fechaRespuesta,
                 documentos: documentos.map(({ contenido, ...d }) => d) });
+        } catch (error) { next(error); }
+        finally { if (c) c.release(); }
+    });
+    router.get(`${base}/intentos/:clave`, permitirRoles('ventanilla', 'administrador'), async (req, res, next) => {
+        let c;
+        try {
+            if (!CLAVE_UUID_V4.test(req.params.clave)) throw fallo(400, 'Clave de intento UUID v4 invalida.');
+            c = await pool.getConnection();
+            const respuesta = await respuestaElegible(c, req.params.numero_radicado);
+            const [filas] = await c.execute(`SELECT actor_id,respuesta_id,resultado,anulado_en_utc
+                FROM registros_entrega_respuesta WHERE clave=? ORDER BY id DESC`, [req.params.clave.toLowerCase()]);
+            const propia = filas.find(fila => Number(fila.actor_id) === Number(req.usuario.id) &&
+                Number(fila.respuesta_id) === Number(respuesta));
+            if (filas.length && !propia) throw fallo(409, 'La clave de intento corresponde a otra respuesta o actor.');
+            res.json({ success: true, registrado: Boolean(propia), entrega_final_vigente: Boolean(propia &&
+                propia.resultado === 'entrega_acreditada' && !propia.anulado_en_utc) });
         } catch (error) { next(error); }
         finally { if (c) c.release(); }
     });

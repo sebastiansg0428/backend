@@ -346,6 +346,45 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
             signal: AbortSignal.timeout(30000),
         });
     };
+    await t.test('global externo sincroniza estado principal y permite entrega final sin alterar asignaciones', async () => {
+        const numero = await radicar({ global: true });
+        await pool.execute(
+            `UPDATE radicados SET dependencia_responsable_id=?, dependencia_destino_id=?
+             WHERE numero_radicado=?`,
+            [dependencias[0], dependencias[0], numero]
+        );
+        await pool.execute(
+            'INSERT INTO radicado_dependencias(numero_radicado,dependencia_id) VALUES (?,?),(?,?)',
+            [numero, dependencias[0], numero, dependencias[1]]
+        );
+
+        assert.equal((await responder(0, numero)).status, 201);
+        const [[estadosTrasRespuesta]] = await pool.execute(
+            `SELECT r.estado AS estado_global,
+                    MAX(CASE WHEN rd.dependencia_id=? THEN rd.estado END) AS estado_responsable,
+                    MAX(CASE WHEN rd.dependencia_id=? THEN rd.estado END) AS estado_no_responsable
+             FROM radicados r JOIN radicado_dependencias rd ON rd.numero_radicado=r.numero_radicado
+             WHERE r.numero_radicado=?`,
+            [dependencias[0], dependencias[1], numero]
+        );
+        assert.equal(estadosTrasRespuesta.estado_global, 'Respondido');
+        assert.equal(estadosTrasRespuesta.estado_responsable, 'Respondido');
+        assert.equal(estadosTrasRespuesta.estado_no_responsable, 'Recibido');
+
+        const entrega = await entregar(2, numero, entregaDatos({ resultado: 'entrega_acreditada' }), [{}]);
+        assert.equal(entrega.status, 201, await entrega.clone().text());
+        const [[estadosTrasEntrega]] = await pool.execute(
+            `SELECT r.estado AS estado_global,
+                    MAX(CASE WHEN rd.dependencia_id=? THEN rd.estado END) AS estado_responsable,
+                    MAX(CASE WHEN rd.dependencia_id=? THEN rd.estado END) AS estado_no_responsable
+             FROM radicados r JOIN radicado_dependencias rd ON rd.numero_radicado=r.numero_radicado
+             WHERE r.numero_radicado=?`,
+            [dependencias[0], dependencias[1], numero]
+        );
+        assert.equal(estadosTrasEntrega.estado_global, 'Entregado');
+        assert.equal(estadosTrasEntrega.estado_responsable, 'Respondido');
+        assert.equal(estadosTrasEntrega.estado_no_responsable, 'Recibido');
+    });
     async function listo() {
         const numero = await radicar();
         assert.equal((await responder(0, numero)).status, 201);

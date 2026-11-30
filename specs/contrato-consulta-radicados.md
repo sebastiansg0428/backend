@@ -1,7 +1,7 @@
 ---
 id: FEAT-CONSULTA
 title: Consulta de radicados
-status: implementing
+status: completed
 kind: baseline
 risk: high
 repositories:
@@ -36,6 +36,9 @@ y las reglas de autorización del backend.
 
 - El backend valida filtros, límites y paginación.
 - La consulta devuelve datos presentados para el rol autorizado.
+- Las presentaciones detallada y agrupada exponen los campos normalizados de
+  plazo (`fecha_limite_inicial`, `fecha_limite_actual`,
+  `termino_dias_aplicado`, `tipo_dias_aplicado` y `tiempo_de_respuesta`).
 - El frontend muestra carga, vacío, error y resultados sin reemplazar un error
   por resultados filtrados antiguos.
 - Las descargas pasan por la autorización del backend.
@@ -48,6 +51,17 @@ spec debe actualizar esta sección si cambia el contrato.
 
 La respuesta debe distinguir éxito, error de validación, sesión expirada,
 falta de permisos y error de servidor.
+
+En caso exitoso, `/api/radicados` devuelve `success`, `total`, `pagina`,
+`limite`, `paginas`, `has_more`, `vista`, `presentacion`, `resumen` y la lista
+`radicados`. Cada radicado presenta los campos de plazo con nombres
+normalizados: `fecha_limite_inicial`, `fecha_limite_actual`,
+`termino_dias_aplicado`, `tipo_dias_aplicado` y `tiempo_de_respuesta`, tanto en
+presentación detallada como agrupada. La presentación agrupada conserva además
+`asignaciones`, `resumen_global` y el estado individual de cada dependencia.
+
+Los errores de validación, autenticación, autorización o servidor conservan el
+código HTTP correspondiente y un mensaje seguro para el consumidor.
 
 # Cambios de base de datos
 
@@ -110,10 +124,11 @@ inicio de sesión.
 No requiere migración para el comportamiento actual. Si se agregan filtros o
 columnas, actualizar primero la spec y crear una migración compatible.
 
-# Decisiones abiertas
+# Decisiones cerradas
 
-- Documentar los campos de respuesta completos después de una revisión formal
-  del contrato público.
+- Los campos de respuesta normalizados quedaron documentados para las
+  presentaciones detallada y agrupada, con revisión automatizada y revisión
+  visual humana de `RAD-20261129-0047`.
 
 # Trazabilidad
 

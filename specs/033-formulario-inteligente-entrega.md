@@ -78,4 +78,4 @@ en un servicio de notificación automática.
 - Revisión manual de envío, intento fallido, entrega acreditada, cambio de
   canal, archivo inválido y navegación con teclado.
 
-La spec permanecerá en proposed hasta la revisión humana.
+La spec permanecerá en `implementing` hasta completar la revisión humana.

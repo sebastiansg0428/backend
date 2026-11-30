@@ -8,8 +8,8 @@ separada y no como estado.
 | --- | --- | --- | --- | --- |
 | FEAT-029 | [Fecha real de entrega](029-fecha-real-entrega.md) | implementing | baseline | MySQL, API |
 | FEAT-029-REPARACION | [Reparación segura del estado parcial](029-reparacion-estado-parcial.md) | implementing | — | MySQL, CLI |
-| FEAT-ENTREGA | [Registro de entrega](registro-entrega.md) | implementing | baseline | MySQL, API, frontend |
-| FEAT-CONSULTA | [Consulta de radicados](contrato-consulta-radicados.md) | implementing | baseline | API, frontend |
+| FEAT-ENTREGA | [Registro de entrega](registro-entrega.md) | completed | baseline | MySQL, API, frontend |
+| FEAT-CONSULTA | [Consulta de radicados](contrato-consulta-radicados.md) | completed | baseline | API, frontend |
 | FEAT-032 | [Entrega final de radicados externos](032-entrega-final-externos.md) | implementing | — | API, frontend |
 | FEAT-033 | [Formulario inteligente de envío y entrega](033-formulario-inteligente-entrega.md) | implementing | — | API, frontend |
 | FEAT-034 | [Compatibilidad de colaciones en consulta](034-consulta-colaciones-estado.md) | implementing | — | MySQL, API |

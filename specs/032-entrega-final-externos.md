@@ -1,7 +1,7 @@
 ---
 id: FEAT-ENTREGA-FINAL-EXTERNA
 title: Entrega final de radicados externos
-status: implementing
+status: completed
 risk: high
 repositories:
   - backend
@@ -121,4 +121,29 @@ detiene la operación antes del DDL.
 - Revisión manual de respuesta por dependencia, entrega por Ventanilla,
   acreditación, anulación y rechazo de operación por funcionario.
 
-La spec permanecerá en `implementing` hasta completar la revisión humana.
+# Evidencia de revisión humana
+
+La revisión se realizó con `RAD-20261130-0052`, un global externo con respuesta
+única de Planeación:
+
+- Un funcionario de una dependencia no responsable, revisando el radicado desde
+  su panel, no pudo responder ni registrar entrega; únicamente Planeación pudo
+  responder.
+- Planeación no pudo registrar una segunda respuesta para el mismo global.
+- Las dependencias no responsables conservaron su restricción y cambiaron de
+  `Recibido` a `Enterado` al abrir correctamente el documento original.
+- Ventanilla y Administrador pudieron registrar la entrega final mediante el
+  flujo autorizado.
+- La entrega final actualizó automáticamente el radicado a `Entregado`.
+- La anulación devolvió el radicado a `Respondido` y conservó el historial y
+  las evidencias.
+- El sistema rechazó una segunda entrega acreditada vigente.
+- Los estados individuales de las dependencias se conservaron sin ser
+  reemplazados por el estado global.
+- Las alertas se mostraron correctamente por dependencia tanto para el
+  funcionario como para Administrador/Ventanilla al consultar SEDAM.
+
+La evidencia automatizada asociada incluye las suites backend, MySQL aislada,
+React, build, lint CSS y pruebas visuales ya aprobadas para este flujo. No se
+modificaron permisos, migraciones aplicadas, datos persistentes ni
+`ventanilla_unica` durante la revisión.

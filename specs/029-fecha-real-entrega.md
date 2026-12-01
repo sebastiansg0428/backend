@@ -1,7 +1,7 @@
 ---
 id: FEAT-029
 title: Fecha real de entrega
-status: implementing
+status: completed
 kind: baseline
 risk: high
 repositories:
@@ -12,20 +12,22 @@ repositories:
 # Contexto
 
 La migración 029 complementa el seguimiento de entregas activado por las
-migraciones 025 y 026. Permite conservar una fecha real de actuación y una
-justificación cuando esa actuación es anterior a la respuesta institucional.
+migraciones 025 y 026. Permite conservar la fecha real de actuación y mantener
+la trazabilidad de justificaciones que ya existan en registros históricos.
 
 # Problema
 
-Una fecha registrada después de la respuesta no siempre representa el momento
-real de la actuación. El sistema necesita conservar ese dato sin reescribir
-historiales anteriores ni confiar en una fecha enviada sin validación.
+La fecha real de una entrega debe ser coherente con la respuesta institucional:
+una entrega nueva no puede aparecer antes de que la dependencia responsable
+haya respondido. El sistema debe aplicar la regla en el navegador y en el
+servidor sin reescribir historiales anteriores ni confiar en una fecha enviada
+sin validación.
 
 # Objetivo
 
-Permitir que los nuevos registros de entrega declaren una fecha real válida,
-conservar una justificación cuando corresponda y mantener la integridad del
-historial existente.
+Permitir que los nuevos registros de entrega declaren una fecha real igual o
+posterior a la respuesta institucional, mantener la integridad del historial y
+conservar visibles las justificaciones antiguas.
 
 # Fuera de alcance
 
@@ -43,8 +45,13 @@ historial existente.
 - La tabla tiene `registro_id` como PK y FK `RESTRICT` hacia
   `registros_entrega_respuesta(id)`.
 - La fecha no puede ser futura.
-- Una actuación anterior a la respuesta exige una justificación de 10 a 2000
-  caracteres.
+- Una actuación nueva anterior a la respuesta se rechaza, tenga o no tenga
+  `justificacion_fecha_anterior`.
+- Una fecha igual o posterior a la respuesta se acepta y no crea una nueva
+  justificación. El campo se tolera vacío o con contenido únicamente para
+  compatibilidad con clientes antiguos; nunca autoriza una fecha anterior.
+- Las filas históricas que ya tienen `justificacion_fecha_anterior` se
+  conservan y siguen mostrándose en el historial.
 - Un fallo DDL puede dejar cambios confirmados por commit implícito; se debe
   inspeccionar el esquema antes de reintentar.
 
@@ -55,7 +62,9 @@ Ruta base: `/api/radicados/:numero_radicado/entregas`.
 - `GET` informa `fecha_real_disponible`, historial y
   `fecha_real_declarada`.
 - `POST` requiere la versión 3 para nuevos registros e incluye
-  `fecha_actuacion` y, si aplica, `justificacion_fecha_anterior`.
+  `fecha_actuacion`. Puede recibir `justificacion_fecha_anterior` por
+  compatibilidad, pero el servidor rechaza cualquier fecha anterior y no
+  almacena una justificación nueva.
 - El servidor valida fecha, permisos, respuesta elegible, idempotencia,
   evidencias y estado de las migraciones.
 - La respuesta exitosa devuelve el registro confirmado; un replay válido no
@@ -96,7 +105,10 @@ La implementación actual exige `InnoDB` y `utf8mb4_unicode_ci` para la tabla
 El componente de seguimiento:
 
 - deshabilita el envío durante la operación;
-- valida la fecha y solicita justificación cuando corresponde;
+- captura la fecha y la hora en controles separados para facilitar la edición
+  con teclado, pero combina ambos valores en el mismo campo `fecha_actuacion`;
+- valida que la fecha no sea anterior a la respuesta ni futura y enfoca de
+  nuevo el campo cuando la fecha es inválida;
 - informa si 029 no está disponible;
 - muestra el resultado confirmado o un error accionable;
 - permite reintentar sin duplicar una operación confirmada;
@@ -125,11 +137,41 @@ que la migración está aplicada.
 
 **Dado que** la actuación es anterior a la respuesta
 
-**Cuando** se intenta registrar sin justificación de al menos 10 caracteres
+**Cuando** se intenta registrar sin justificación o con una justificación de
+menos de 10 caracteres
 
-**Entonces** la API rechaza la solicitud con HTTP 400.
+**Entonces** el formulario y la API rechazan la solicitud con HTTP 400.
 
-## Escenario 4: actuación futura
+## Escenario 4: fecha anterior con justificación
+
+**Dado que** la actuación es anterior a la respuesta
+
+**Cuando** se intenta registrar con una justificación de 10 o más caracteres
+
+**Entonces** el formulario y la API rechazan la solicitud con HTTP 400, no se
+crean filas ni archivos y la justificación no habilita la fecha.
+
+## Escenario 5: fecha igual o posterior
+
+**Dado que** la actuación coincide con la respuesta o ocurre después
+
+**Cuando** se registra la entrega
+
+**Entonces** la API acepta la fecha, conserva `version: "3"` y no crea una
+nueva justificación de fecha anterior.
+
+## Escenario 6: captura manual accesible
+
+**Dado que** Ventanilla o Administración registra una nueva actuación
+
+**Cuando** digita la fecha y la hora en sus controles separados o usa `Usar
+ahora`
+
+**Entonces** el frontend combina ambos valores en `YYYY-MM-DDTHH:mm:ss`,
+conserva `fecha_actuacion` y permite corregir cada parte con teclado sin
+modificar el contrato del backend.
+
+## Escenario 7: actuación futura
 
 **Dado que** la fecha enviada está en el futuro
 
@@ -137,7 +179,7 @@ que la migración está aplicada.
 
 **Entonces** la API rechaza la solicitud y no crea filas ni archivos.
 
-## Escenario 5: estado parcial
+## Escenario 8: estado parcial
 
 **Dado que** solo una parte del DDL quedó confirmada
 
@@ -153,6 +195,22 @@ inspección o reparación explícita.
 - `test/integridad-migracion.test.js`
 - Verificación manual de `--verificar` sobre una base aislada.
 
+# Evidencia de cierre
+
+- Backend: 275 pruebas aprobadas.
+- MySQL aislado: 53 pruebas aprobadas en bases temporales, con comprobación de
+  `SELECT DATABASE()` y sin escribir en `ventanilla_unica`.
+- React: 172 pruebas aprobadas.
+- Pruebas visuales: 40 pruebas aprobadas en móvil y escritorio.
+- Build, lint CSS, limpieza visual y `git diff --check` aprobados.
+- `node migrations/029_fecha_real_entrega.js --verificar` informó
+  `{ estado: 'aplicada', cambios: 0 }`, sin ejecutar `--aplicar` ni `--reparar`.
+- La revisión humana confirmó hora y formato de Bogotá, `Usar ahora`, bloqueo
+  de fechas futuras, error para fecha vacía, rechazo de fechas anteriores con
+  o sin justificación suficiente, conservación de datos después de errores,
+  navegación por teclado mediante flechas y anulación con conservación del
+  historial y las evidencias.
+
 # Migración, despliegue y rollback
 
 Ejecutar primero `--verificar` sobre la base objetivo. Si informa estado
@@ -160,11 +218,12 @@ parcial, revisar metadatos de tabla, columnas, índices, PK, FK, motor y
 colación antes de cualquier DDL. El rollback no debe eliminar datos sin un
 respaldo y autorización explícita.
 
-# Decisiones abiertas
+# Temas relacionados fuera del alcance
 
-- Definir una herramienta versionada de reparación para estados parciales.
-- Definir la política global de colaciones sin perder compatibilidad con el
-  motor de base de datos soportado.
+- La herramienta versionada de reparación para estados parciales pertenece a
+  `FEAT-029-REPARACION`.
+- La política global de colaciones se definirá en una spec y migración
+  independientes, sin afectar esta migración.
 
 # Trazabilidad
 

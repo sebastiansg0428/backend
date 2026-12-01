@@ -161,7 +161,7 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
     const base = `http://127.0.0.1:${server.address().port}/radicados/RAD-FIXTURE/entregas`;
     const datos = cambios => ({ version: '3', clave: randomUUID(), canal: 'presencial', resultado: 'enviado',
         destinatario: 'Persona fixture', destino: 'Sede fixture', observaciones: '',
-        fecha_actuacion: '2026-01-06T10:00:00', documentos_respuesta: '[]', justificacion_fecha_anterior: '', ...cambios });
+        fecha_actuacion: '2026-01-05T10:00:00', documentos_respuesta: '[]', justificacion_fecha_anterior: '', ...cambios });
     const post = body => {
         const form = new FormData();
         Object.entries(body).forEach(([k, v]) => form.append(k, v));
@@ -217,7 +217,7 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
     consultaIntento = await fetch(`${base}/intentos/${randomUUID()}`);
     assert.equal(consultaIntento.status, 200);
     assert.deepEqual(await consultaIntento.json(), { success: true, registrado: false, entrega_final_vigente: false });
-    assert.equal(registro.fecha_actuacion_utc, '2026-01-06 15:00:00.000');
+    assert.equal(registro.fecha_actuacion_utc, '2026-01-05 15:00:00.000');
     assert.notEqual(registro.fecha_actuacion_utc, registro.creado_en_utc);
     assert.equal(registro.fecha_real_declarada, true);
     response = await post(normal);
@@ -227,10 +227,13 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
     const anterior = datos({ fecha_actuacion: '2026-01-01T10:00:00' });
     assert.equal((await post(anterior)).status, 400);
     assert.equal(filas.length, 1);
+    assert.equal(fechas.length, 1);
     anterior.justificacion_fecha_anterior = 'La respuesta se registro posteriormente.';
     response = await post(anterior);
-    assert.equal(response.status, 201);
-    assert.equal((await response.json()).registro.justificacion_fecha_anterior, anterior.justificacion_fecha_anterior);
+    assert.equal(response.status, 400);
+    assert.equal(filas.length, 1);
+    assert.equal(fechas.length, 1);
+    assert.equal(fechas[0].justificacion_fecha_anterior, null);
     assert.equal((await post(datos({ resultado: 'entrega_acreditada' }))).status, 400);
     const legado2 = { ...datos({ version: '2' }) };
     delete legado2.fecha_actuacion; delete legado2.justificacion_fecha_anterior;

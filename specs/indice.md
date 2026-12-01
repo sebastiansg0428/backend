@@ -6,13 +6,13 @@ separada y no como estado.
 
 | ID | Spec | Estado | Clasificación | Áreas |
 | --- | --- | --- | --- | --- |
-| FEAT-029 | [Fecha real de entrega](029-fecha-real-entrega.md) | implementing | baseline | MySQL, API |
-| FEAT-029-REPARACION | [Reparación segura del estado parcial](029-reparacion-estado-parcial.md) | implementing | — | MySQL, CLI |
+| FEAT-029 | [Fecha real de entrega](029-fecha-real-entrega.md) | completed | baseline | MySQL, API |
+| FEAT-029-REPARACION | [Reparación segura del estado parcial](029-reparacion-estado-parcial.md) | completed | — | MySQL, CLI |
 | FEAT-ENTREGA | [Registro de entrega](registro-entrega.md) | completed | baseline | MySQL, API, frontend |
 | FEAT-CONSULTA | [Consulta de radicados](contrato-consulta-radicados.md) | completed | baseline | API, frontend |
 | FEAT-032 | [Entrega final de radicados externos](032-entrega-final-externos.md) | completed | — | API, frontend |
-| FEAT-033 | [Formulario inteligente de envío y entrega](033-formulario-inteligente-entrega.md) | implementing | — | API, frontend |
-| FEAT-034 | [Compatibilidad de colaciones en consulta](034-consulta-colaciones-estado.md) | implementing | — | MySQL, API |
+| FEAT-033 | [Formulario inteligente de envío y entrega](033-formulario-inteligente-entrega.md) | completed | — | API, frontend |
+| FEAT-034 | [Compatibilidad de colaciones en consulta](034-consulta-colaciones-estado.md) | completed | — | MySQL, API |
 | FEAT-036 | [Optimización de alertas en bandeja](036-optimizacion-alertas-bandeja.md) | completed | — | MySQL, API |
 | FEAT-037 | [Entrega final de radicados internos](037-entrega-final-internos.md) | proposed | — | API, frontend |
 | FEAT-043 | [Cierre de trámites informativos al abrir el documento](043-tramites-informativos-enterado.md) | completed | — | API, frontend |

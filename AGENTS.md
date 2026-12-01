@@ -69,6 +69,10 @@ Después de modificar código:
 
 - Actualiza la spec relacionada y la documentación afectada, sin duplicar el
   contenido operativo que ya pertenece a `README.md` o `TESTING.md`.
+- Cada vez que el usuario apruebe un ajuste, cambio de lógica o regla de
+  negocio, actualiza también la spec correspondiente y, cuando aplique, su
+  entrada en `specs/indice.md`. La documentación debe describir exactamente lo
+  implementado y probado, sin contradicciones entre código, pruebas y spec.
 - Ejecuta las pruebas pertinentes: `npm test`, `node --check server.js`,
   `npm run test:loopback`, las suites MariaDB aisladas cuando correspondan y
   `git diff --check`.

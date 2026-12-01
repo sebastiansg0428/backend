@@ -336,9 +336,8 @@ function crearRouterEntregas(uploadDir) {
             if (!req.entregaAutomatica) throw fallo(503, 'Registro automatico no activado: falta aplicar/verificar migracion 026.');
             if (!req.entregaFechaReal) throw fallo(503, 'Fecha real no activada: falta aplicar/verificar migracion 029.');
             const fechaRespuesta = await fechaRespuestaEpoch(c, respuesta);
-            if (new Date(`${datos.fecha.replace(' ', 'T')}Z`).getTime() < fechaRespuesta * 1000 &&
-                datos.justificacion_fecha_anterior.length < 10) {
-                throw fallo(400, 'La actuacion anterior a la respuesta requiere justificacion de 10 a 2000 caracteres.');
+            if (new Date(`${datos.fecha.replace(' ', 'T')}Z`).getTime() < fechaRespuesta * 1000) {
+                throw fallo(400, 'La fecha de la actuacion no puede ser anterior a la respuesta institucional.');
             }
             if (datos.resultado === 'entrega_acreditada' && !archivos.length) throw fallo(400, 'Acreditar entrega requiere evidencia adicional de recepcion, no solo el PDF de respuesta.');
             const fuentes = await documentosRespuesta(c, respuesta, uploadDir);
@@ -382,7 +381,7 @@ function crearRouterEntregas(uploadDir) {
             nuevoId = insertado.insertId;
             await c.execute('INSERT INTO entregas_confirmacion(registro_id) VALUES (?)', [nuevoId]);
             await c.execute('INSERT INTO entregas_fecha_real(registro_id,justificacion_fecha_anterior) VALUES (?,?)',
-                [nuevoId, datos.justificacion_fecha_anterior || null]);
+                [nuevoId, null]);
             for (const archivo of archivos) {
                 const [evidencia] = await c.execute(`INSERT INTO evidencias_entrega
                 (registro_id,nombre_archivo,ruta_archivo,tipo_mime,tamano_bytes,sha256) VALUES (?,?,?,'application/pdf',?,?)`,

@@ -1,7 +1,7 @@
 ---
 id: FEAT-029-REPARACION
 title: Reparación segura del estado parcial de la migración 029
-status: implementing
+status: completed
 risk: high
 repositories:
   - backend
@@ -257,7 +257,7 @@ No quedan decisiones funcionales abiertas para esta spec. La implementación
 deberá respetar la política conservadora, la confirmación explícita y la
 compatibilidad con las opciones actuales.
 
-# Evidencia de implementación
+# Evidencia de implementación y pruebas
 
 La inspección fue ejecutada por el usuario sobre la base de datos local:
 
@@ -270,6 +270,38 @@ Cambios pendientes: 0
 Este resultado confirma que la estructura esperada de 029 está completa y que
 no hay componentes pendientes de reparación en esa base. No se ejecutó
 `--reparar`.
+
+La cobertura aislada de MariaDB agregó una ejecución real de la CLI sobre una
+base temporal creada con `test-support/mysql-aislado.cjs`:
+
+- `SELECT DATABASE()` confirmó que la conexión apuntaba únicamente a la base
+  temporal generada para la prueba.
+- `--inspeccionar` reconoció el esquema aplicado y devolvió `cambios: 0`.
+- `--reparar` mostró el plan sin ejecutar DDL.
+- `--reparar --confirmar` creó únicamente el índice o la tabla faltante y
+  verificó nuevamente el esquema.
+- Un índice único incompatible fue clasificado como `incompatible` y no fue
+  corregido por la herramienta.
+- `--confirmar` sin `--reparar` fue rechazado por la CLI.
+- La base temporal y sus objetos de prueba se eliminaron automáticamente al
+  finalizar.
+
+Resultados registrados:
+
+- Pruebas unitarias de reparación: 8 aprobadas.
+- Suite MySQL aislada: 54 aprobadas, 0 omitidas y 0 fallidas.
+- `node --check migrations/029_fecha_real_entrega.js`: aprobado.
+- La suite general se ejecutó con acceso de loopback ampliado después de que
+  el entorno restringido reportara `fetch failed`; los fallos iniciales se
+  clasificaron como infraestructura y no como fallos funcionales.
+
+Revisión manual confirmada por el usuario:
+
+- `029 CLI inspecciona y repara solo una base temporal`: `ok`.
+- Se confirmó la inspección sin DDL, el plan sin confirmación, la reparación
+  explícita y el rechazo de opciones no permitidas.
+
+Con esta revisión, la spec queda cerrada como `completed`.
 
 # Trazabilidad
 

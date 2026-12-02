@@ -6,7 +6,11 @@ function crearMiddlewareCors(env = process.env) {
         throw new Error('Configura CORS_ALLOWED_ORIGINS antes de iniciar en produccion.');
     }
     const origenes = configurados === undefined
-        ? ['http://localhost:5173', 'http://127.0.0.1:5173']
+        ? [
+            'http://localhost:5173',
+            'http://127.0.0.1:5173',
+            'https://6fldsq9w-5173.use2.devtunnels.ms'
+        ]
         : configurados.split(',').map(origen => origen.trim());
     for (const origen of origenes) {
         let url;

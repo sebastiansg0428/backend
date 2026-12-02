@@ -99,7 +99,8 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
         { id: 3, numero_radicado: 'RAD-S', dependencia_destino_id: null, dependencia_destino: 'Planeacion',
             tipo_comunicacion: 'Externa', dependencia_remitente_id: 2 },
         { id: 4, numero_radicado: 'RAD-G', dependencia_destino_id: null,
-            dependencia_destino: 'Todas las dependencias', destino_todas_dependencias: 1 }
+            dependencia_destino: 'Todas las dependencias', destino_todas_dependencias: 1,
+            tipo_comunicacion: 'Externa', requiere_respuesta: 1, dependencia_responsable_id: 2 }
     ].map(r => ({
         ...r, estado: 'Recibido', termino_fecha_recepcion: '2000-01-01',
         termino_dias: 1, termino_tipo_dias: 'calendario',
@@ -115,7 +116,7 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
     }
     const asignacionesGlobales = [
         { id: 401, numero_radicado: 'RAD-G', dependencia_id: 2, estado: 'Respondido' },
-        { id: 402, numero_radicado: 'RAD-G', dependencia_id: 3, estado: 'Recibido' }
+        { id: 402, numero_radicado: 'RAD-G', dependencia_id: 3, estado: 'Enterado' }
     ];
     const consultas = [];
     let conexiones = 0;
@@ -226,7 +227,7 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
     const hacienda = await pedir('/api/radicados', 15);
     assert.equal(hacienda.status, 200);
     const radicadoGlobalHacienda = (await hacienda.json()).radicados.find(r => r.numero_radicado === 'RAD-G');
-    assert.equal(radicadoGlobalHacienda.estado, 'Recibido');
+    assert.equal(radicadoGlobalHacienda.estado, 'Enterado');
     const planeacion = await pedir('/api/radicados', 13);
     assert.equal((await planeacion.json()).radicados.find(r => r.numero_radicado === 'RAD-G').estado, 'Respondido');
     assert.equal((await pedir('/api/radicados', 14)).status, 403);
@@ -243,9 +244,9 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
     }
     for (const id of [11, 12]) {
         for (const [parametros, esperados] of [
-            ['', ['RAD-P', 'RAD-H', 'RAD-S', 'RAD-G']],
-            ['?dependencia_id=3', ['RAD-H', 'RAD-G']],
-            ['?dependencia=Hacienda', ['RAD-H', 'RAD-G']]
+            ['', ['RAD-P', 'RAD-H', 'RAD-S']],
+            ['?dependencia_id=3', ['RAD-H']],
+            ['?dependencia=Hacienda', ['RAD-H']]
         ]) {
             const respuesta = await pedir(`/api/alertas${parametros}`, id);
             assert.equal(respuesta.status, 200);
@@ -256,6 +257,9 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
         assert.equal(crear.status, 400);
         assert.equal((await crear.json()).message, 'Adjunta al menos un archivo PDF.');
     }
+    const haciendaAlertasLegacy = await pedir('/api/alertas?dependencia_id=3', 15);
+    assert.equal(haciendaAlertasLegacy.status, 200);
+    assert.deepEqual((await haciendaAlertasLegacy.json()).alertas.map(r => r.numero_radicado), ['RAD-H']);
     assert.equal((await pedir('/api/radicados/RAD-H/historial', 13)).status, 200);
     assert.equal((await pedir('/api/radicados/RAD-P/historial', 13)).status, 200);
     assert.equal((await pedir('/api/radicados/RAD-H/historial', 15)).status, 200);

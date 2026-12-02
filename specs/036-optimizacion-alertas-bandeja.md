@@ -26,6 +26,9 @@ los contratos públicos.
   radicados encontrados.
 - Se conservarán los permisos de administrador, Ventanilla y funcionario.
 - Los radicados individuales y globales mantendrán sus reglas de seguimiento.
+- En un global externo con respuesta institucional, una asignación no responsable
+  en estado `Enterado` no genera alerta; una asignación en `Recibido` continúa
+  siendo alertable según su plazo.
 - La transacción seguirá siendo `REPEATABLE READ READ ONLY`.
 
 ## Fuera de alcance
@@ -73,3 +76,23 @@ La revisión humana del consumo de memoria y del benchmark antes/después fue
 aprobada. La suite backend completa conserva fallos `fetch failed` del entorno
 HTTP local, ajenos a esta optimización y documentados como limitación de
 infraestructura.
+
+## Corrección de asignaciones enteradas
+
+La consulta de alertas conserva el semáforo global separado del semáforo de
+cada asignación. Para globales externos, las asignaciones no responsables que
+ya pasaron a `Enterado` no tienen una respuesta pendiente y se excluyen de las
+alertas. Las asignaciones que permanecen en `Recibido` sí continúan sujetas al
+cálculo de próximos a vencer o vencidos. La regla se aplica tanto a la ruta
+paginada como a la ruta legacy para mantener el mismo contrato en ambas vistas.
+
+## Corrección posterior de compatibilidad
+
+La ruta legacy `GET /api/alertas` sin `pagina` reutiliza el mismo cálculo por
+asignación que la ruta paginada. Así, una respuesta de una dependencia en un
+radicado global externo no convierte en completadas las asignaciones pendientes
+de las demás dependencias.
+
+Las vistas React y legacy formatean las fechas históricas con
+`America/Bogota`, incluso cuando el valor SQL no contiene zona horaria. No se
+modifican contratos, permisos, tablas ni datos.

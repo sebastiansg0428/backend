@@ -42,6 +42,24 @@ const ESTADO_NORMALIZADO = `LOWER(TRIM(COALESCE(
     CONVERT(r.estado USING utf8mb4) COLLATE utf8mb4_unicode_ci,
     ''
 ))) COLLATE utf8mb4_unicode_ci`;
+const ESTADO_ASIGNACION = `LOWER(TRIM(COALESCE(
+    NULLIF(CONVERT(rd.estado USING utf8mb4) COLLATE utf8mb4_unicode_ci, ''),
+    ''
+))) COLLATE utf8mb4_unicode_ci`;
+const EXCLUIR_GLOBAL_ENTERADO_NO_RESPONSABLE = `NOT (
+    r.destino_todas_dependencias = 1
+    AND COALESCE(r.requiere_respuesta, 1) <> 0
+    AND LOWER(COALESCE(NULLIF(r.tipo_comunicacion, ''), r.tipo_documento, '')) LIKE '%externa%'
+    AND rd.dependencia_id <> r.dependencia_responsable_id
+    AND ${ESTADO_ASIGNACION} = 'enterado'
+)`;
+
+function esAsignacionGlobalEnteradaNoResponsable(row) {
+    return Boolean(row.destino_todas_dependencias && row.radicado_dependencia_id) &&
+        esGlobalExterno(row) &&
+        Number(row.seguimiento_dependencia_id ?? row.dependencia_id) !== Number(row.dependencia_responsable_id) &&
+        String(row.seguimiento_estado || '').trim().toLowerCase() === 'enterado';
+}
 
 function opcionesConsulta(query) {
     const entero = (campo, defecto, maximo) => {
@@ -218,6 +236,7 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         const cuartoCalendario = agregarDias(hoy, 4, 'calendario');
         const candidatos = `COALESCE(r.requiere_respuesta, 1) <> 0
             AND (${ESTADO_NORMALIZADO}) <> 'respondido'
+            AND ${EXCLUIR_GLOBAL_ENTERADO_NO_RESPONSABLE}
             AND (CASE WHEN r.destino_todas_dependencias = 1
                  THEN rd.fecha_respuesta ELSE rt.fecha_respuesta END) IS NULL
             AND (COALESCE(rt.fecha_limite_actual, rt.fecha_limite_inicial) IS NULL
@@ -240,6 +259,7 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
              ${ORDEN}`,
             [...valoresFiltro, ...valoresBase, cuartoHabil, cuartoCalendario]);
         for (const row of candidatosRows) {
+            if (esAsignacionGlobalEnteradaNoResponsable(row)) continue;
             const nivel = presentarAlerta(row).semaforo.nivel;
             if (!['alerta', 'vencido'].includes(nivel)) continue;
             resumen.criticos++;
@@ -303,4 +323,7 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
     }
 }
 
-module.exports = { opcionesConsulta, construirFiltros, consultarPagina, agruparRadicados, FROM, SELECT, ORDEN };
+module.exports = {
+    opcionesConsulta, construirFiltros, consultarPagina, agruparRadicados,
+    presentarAlertaEnFecha, esAsignacionGlobalEnteradaNoResponsable, FROM, SELECT, ORDEN
+};

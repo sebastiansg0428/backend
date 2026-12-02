@@ -1077,8 +1077,9 @@ limpia. Las suites opt-in se ejecutan en procesos separados, sin variables
 
 ## Origenes permitidos (CORS)
 
-Fuera de produccion, si no defines `CORS_ALLOWED_ORIGINS`, solo se permiten
-`http://localhost:5173` y `http://127.0.0.1:5173`. Una lista explicita sustituye
+Fuera de produccion, si no defines `CORS_ALLOWED_ORIGINS`, se permiten
+`http://localhost:5173`, `http://127.0.0.1:5173` y
+`https://6fldsq9w-5173.use2.devtunnels.ms`. Una lista explicita sustituye
 estos valores, no los agrega. Debe contener origenes HTTP/HTTPS exactos separados
 por comas, incluyendo el puerto cuando corresponda, sin barra final, rutas,
 credenciales ni comodines. Un cambio de protocolo, host o puerto es otro origen.
@@ -1103,6 +1104,22 @@ Las solicitudes sin `Origin` (por ejemplo, clientes de consola o servicios)
 siguen funcionando y requieren los mismos permisos y autenticacion. CORS no
 sustituye estos controles ni impide que un cliente externo falsifique `Origin`.
 Pruebas focalizadas: `node --test test\cors.test.js`.
+
+Para levantar el backend del avance local o compartido:
+
+```powershell
+cd C:\Users\sebas\OneDrive\Escritorio\ventanilla_app\backend
+npm start
+```
+
+El frontend debe publicarse en el puerto 5173 para que el origen local o Dev
+Tunnel coincida con la lista anterior. Si necesitas sobrescribir los orígenes,
+incluye los tres explícitamente:
+
+```powershell
+$env:CORS_ALLOWED_ORIGINS = 'http://localhost:5173,http://127.0.0.1:5173,https://6fldsq9w-5173.use2.devtunnels.ms'
+npm start
+```
 
 ## RBAC y autenticacion
 

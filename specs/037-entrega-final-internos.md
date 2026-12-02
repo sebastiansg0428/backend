@@ -1,6 +1,6 @@
 # Entrega final de radicados internos
 
-- Estado: proposed
+- Estado: completed
 - Alcance: radicados internos individuales con respuesta institucional.
 
 ## Objetivo
@@ -46,6 +46,11 @@ La bandeja diferencia `Respondido` como pendiente de apertura y `Entregado`
 como respuesta abierta y cierre confirmado. El detalle muestra origen,
 destino, canal, disponibilidad, primera apertura, actor y el mensaje
 `Respuesta interna entregada` cuando corresponda.
+Las banderas numéricas de globalidad se convierten explícitamente a booleanas
+antes de renderizar condiciones en la consulta, para que un radicado individual
+con valor `0` no muestre ese valor como texto suelto en el resumen.
+Los valores persistidos `Fisico`, `fisico` y `fisica` se presentan de forma
+consistente como `física`; `Digital` continúa presentándose como `digital`.
 
 ## Criterios de aceptación
 
@@ -58,3 +63,21 @@ destino, canal, disponibilidad, primera apertura, actor y el mensaje
 - Un radicado global no cambia su comportamiento actual.
 - La auditoría conserva actor, fecha, dependencia, canal y transición.
 - Los fallos transaccionales no dejan cambios parciales.
+
+## Evidencia de cierre
+
+- Pruebas React del flujo interno y consulta: 141 aprobadas.
+- Build de frontend aprobado.
+- Pruebas visuales de consulta e internas: 40 aprobadas en móvil y escritorio.
+- La revisión manual confirmó `RAD-20261201-0055` como recepción digital y
+  `RAD-20261201-0056` como recepción física.
+- La dependencia destinataria SEDAM pudo responder; Talento Humano, como
+  dependencia de origen, abrió la respuesta y produjo la transición
+  `Respondido → Entregado`.
+- La apertura repetida no duplicó auditoría ni cambió la fecha original.
+- Las dependencias no autorizadas no pudieron confirmar la apertura final.
+- La trazabilidad conservó documentos, actor, canal físico o digital y fechas.
+- Se verificó que el resumen de radicados no mostrara el `0` numérico de la
+  bandera de globalidad como texto suelto.
+- La limpieza visual aislada quedó limitada por un servidor Vite externo que
+  ocupaba el puerto `5173`; no afectó los 40 casos visuales aprobados.

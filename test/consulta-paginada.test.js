@@ -4,7 +4,10 @@ const { once } = require('node:events');
 const pool = require('../db');
 const app = require('../server');
 const { crearSesion, revocarSesiones } = require('../auth');
-const { opcionesConsulta, construirFiltros, consultarPagina } = require('../consulta-radicados');
+const {
+    opcionesConsulta, construirFiltros, consultarPagina, presentarAlertaEnFecha,
+    esAsignacionGlobalEnteradaNoResponsable
+} = require('../consulta-radicados');
 const { agregarDias, obtenerFechaLocal } = require('../semaforo');
 
 test('consulta valida limites y filtros sin aceptar arreglos ni comodines implicitos', () => {
@@ -34,6 +37,48 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
     const enviadosSedam = construirFiltros({ rol: 'funcionario', dependencia_id: 4 },
         opcionesConsulta({ pagina: '1', vista: 'generados' }), '2026-11-03');
     assert.deepEqual(enviadosSedam.valoresBase, [4, 4, 4]);
+});
+
+test('alerta legacy conserva el semáforo de la asignación pendiente en un global externo', () => {
+    const base = {
+        numero_radicado: 'RAD-GLOBAL-LEGACY', destino_todas_dependencias: 1,
+        estado: 'Recibido', seguimiento_estado: 'Recibido', respuesta_disponible: 1,
+        termino_fecha_recepcion: '2026-11-03', termino_dias: 1,
+        termino_tipo_dias: 'calendario', termino_fecha_limite_actual: '2026-11-04'
+    };
+    const alertable = presentarAlertaEnFecha({
+        ...base, radicado_dependencia_id: 12, seguimiento_fecha_respuesta: null
+    }, new Date('2026-11-03T05:00:00.000Z'));
+    const responded = presentarAlertaEnFecha({
+        ...base, radicado_dependencia_id: 11, seguimiento_estado: 'Respondido',
+        seguimiento_fecha_respuesta: '2026-11-03 10:00:00'
+    }, new Date('2026-11-03T05:00:00.000Z'));
+    assert.ok(['alerta', 'vencido'].includes(alertable.semaforo.nivel));
+    assert.notEqual(alertable.semaforo.nivel, 'completado');
+    assert.equal(responded.semaforo.nivel, 'completado');
+});
+
+test('asignacion global externa Enterado no genera alerta, pero Recibido si', () => {
+    const base = {
+        numero_radicado: 'RAD-GLOBAL-ESTADO', destino_todas_dependencias: 1,
+        tipo_comunicacion: 'Externa', requiere_respuesta: 1,
+        dependencia_responsable_id: 4, estado: 'Recibido',
+        termino_fecha_recepcion: '2026-11-03', termino_dias: 1,
+        termino_tipo_dias: 'calendario', termino_fecha_limite_actual: '2026-11-04'
+    };
+    const enterada = {
+        ...base, radicado_dependencia_id: 12, seguimiento_dependencia_id: 5,
+        seguimiento_estado: 'Enterado'
+    };
+    const recibida = {
+        ...base, radicado_dependencia_id: 13, seguimiento_dependencia_id: 6,
+        seguimiento_estado: 'Recibido'
+    };
+    assert.equal(esAsignacionGlobalEnteradaNoResponsable(enterada), true);
+    assert.equal(esAsignacionGlobalEnteradaNoResponsable(recibida), false);
+    assert.ok(['alerta', 'vencido'].includes(
+        presentarAlertaEnFecha(recibida, new Date('2026-11-03T05:00:00.000Z')).semaforo.nivel
+    ));
 });
 
 test('pagina mantiene contadores globales, limita detalles y calcula alertas en una consulta', async () => {
@@ -95,7 +140,9 @@ test('alertas de un global externo usan el estado de la asignacion consultada', 
     const pendiente = {
         numero_radicado: 'RAD-GLOBAL-ALERTA', destino_todas_dependencias: 1,
         radicado_dependencia_id: 10, seguimiento_estado: 'Recibido', estado: 'Recibido',
-        requiere_respuesta: 1, respuesta_disponible: 1, termino_fecha_recepcion: hoy,
+        tipo_comunicacion: 'Externa', requiere_respuesta: 1,
+        dependencia_responsable_id: 4, respuesta_disponible: 1,
+        termino_fecha_recepcion: hoy,
         termino_dias: 2, termino_tipo_dias: 'calendario',
         termino_fecha_limite_actual: agregarDias(hoy, 2), coincide_filtros: 1
     };
@@ -103,10 +150,14 @@ test('alertas de un global externo usan el estado de la asignacion consultada', 
         ...pendiente, numero_radicado: 'RAD-GLOBAL-COMPLETO', radicado_dependencia_id: 11,
         seguimiento_estado: 'Respondido', coincide_filtros: 1
     };
+    const enterada = {
+        ...pendiente, numero_radicado: 'RAD-GLOBAL-ENTERADO', radicado_dependencia_id: 12,
+        seguimiento_dependencia_id: 5, seguimiento_estado: 'Enterado', coincide_filtros: 1
+    };
     const connection = {
         async query() {},
         async execute(sql) {
-            if (sql.includes('AS coincide_filtros')) return [[pendiente, respondida]];
+            if (sql.includes('AS coincide_filtros')) return [[pendiente, respondida, enterada]];
             if (sql.includes('SELECT r.*,')) return [[pendiente]];
             throw new Error('Consulta inesperada: ' + sql);
         },

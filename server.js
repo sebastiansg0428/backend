@@ -13,7 +13,10 @@ const { agregarDias, obtenerFechaLocal } = require('./semaforo');
 const { normalizarTexto, obtenerTiempoRespuesta } = require('./plazos');
 const { obtenerEstadoEditable, requiereRespuesta, esEstadoFinal } = require('./estados');
 const { clasificarTipoTramite } = require('./comunicaciones');
-const { opcionesConsulta, consultarPagina } = require('./consulta-radicados');
+const {
+    opcionesConsulta, consultarPagina, presentarAlertaEnFecha,
+    esAsignacionGlobalEnteradaNoResponsable
+} = require('./consulta-radicados');
 const { presentarRadicado } = require('./presentacion-radicado');
 const { validarClave, huellaSolicitud, buscarIntento, reservarIntento, confirmarIntento } = require('./idempotencia');
 const { router: trasladosRouter, cancelarTrasladoPendiente } = require('./traslados');
@@ -1335,8 +1338,10 @@ app.get('/api/alertas', async (req, res) => {
                 dependenciaFiltroNombre, dependenciaFiltroNombre, dependenciaFiltroNombre
             ]
         );
+        const ahora = new Date();
         const alertas = rows
-            .map(presentarRadicado)
+            .filter(row => !esAsignacionGlobalEnteradaNoResponsable(row))
+            .map(row => presentarAlertaEnFecha(row, ahora))
             .filter(({ semaforo }) => ['alerta', 'vencido'].includes(semaforo.nivel));
         return res.json({ success: true, total: alertas.length, alertas });
     } catch (error) {

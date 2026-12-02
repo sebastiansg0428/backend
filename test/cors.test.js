@@ -29,7 +29,11 @@ test('CORS local permite ambos frontends, rechaza otros origenes y conserva aute
     t.after(() => new Promise((resolve, reject) =>
         server.close(error => error ? reject(error) : resolve())));
     const url = `http://127.0.0.1:${server.address().port}/api/radicados`;
-    for (const origen of ['http://localhost:5173', 'http://127.0.0.1:5173']) {
+    for (const origen of [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'https://6fldsq9w-5173.use2.devtunnels.ms'
+    ]) {
         const preflight = await fetch(url, {
             method: 'OPTIONS', headers: {
                 Origin: origen, 'Access-Control-Request-Method': 'POST',

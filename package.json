@@ -6,7 +6,8 @@
     "start": "node server.js",
     "test": "node scripts/run-tests.cjs",
     "test:mysql": "node scripts/run-tests.cjs --mysql",
-    "test:loopback": "node scripts/test-loopback.cjs"
+    "test:loopback": "node scripts/test-loopback.cjs",
+    "specs:check": "node scripts/check-spec-index.cjs"
   },
   "keywords": [],
   "author": "",

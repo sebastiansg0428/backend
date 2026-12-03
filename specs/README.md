@@ -7,6 +7,11 @@ funcionalidades mixtas que definan contratos compartidos con el frontend
 Las specs frontend-only —React, CSS, vistas, interacción, accesibilidad y
 estados de UI— se mantienen en `../ventanilla/specs/`.
 
+El catálogo backend está en `backend/specs/indice.md` y el catálogo frontend
+en `../ventanilla/specs/indice.md`. Una spec frontend-only no se duplica en el
+índice backend; las funcionalidades compartidas permanecen en backend y
+enlazan la spec frontend relacionada cuando corresponde.
+
 ## Regla de ubicación
 
 - Backend: endpoints, controladores, servicios, base de datos, migraciones,

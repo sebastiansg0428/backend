@@ -10,16 +10,16 @@ separada y no como estado.
 | FEAT-029-REPARACION | [Reparación segura del estado parcial](029-reparacion-estado-parcial.md) | completed | — | MySQL, CLI |
 | FEAT-ENTREGA | [Registro de entrega](registro-entrega.md) | completed | baseline | MySQL, API, frontend |
 | FEAT-CONSULTA | [Consulta de radicados](contrato-consulta-radicados.md) | completed | baseline | API, frontend |
-| FEAT-032 | [Entrega final de radicados externos](032-entrega-final-externos.md) | completed | — | API, frontend |
-| FEAT-033 | [Formulario inteligente de envío y entrega](033-formulario-inteligente-entrega.md) | completed | — | API, frontend |
-| FEAT-034 | [Compatibilidad de colaciones en consulta](034-consulta-colaciones-estado.md) | completed | — | MySQL, API |
-| FEAT-036 | [Optimización de alertas en bandeja](036-optimizacion-alertas-bandeja.md) | completed | — | MySQL, API |
-| FEAT-037 | [Entrega final de radicados internos](037-entrega-final-internos.md) | completed | — | API, frontend |
-| FEAT-043 | [Cierre de trámites informativos al abrir el documento](043-tramites-informativos-enterado.md) | completed | — | API, frontend |
-| FEAT-073 | [Política de contraseñas sin espacios](073-politica-contrasenas-sin-espacios.md) | completed | — | API, frontend |
-| FEAT-079 | [Lectura de documentos para el origen interno](079-lectura-documentos-origen-interno.md) | completed | — | API, frontend |
-| FEAT-080 | [Notificación de respuesta interna por radicado](080-notificacion-respuesta-por-radicado.md) | completed | — | API, frontend |
-| FEAT-090 | [Sincronización de entrega interna en bandejas](090-sincronizacion-entrega-interna.md) | completed | — | API, frontend |
+| FEAT-ENTREGA-FINAL-EXTERNA | [Entrega final de radicados externos](032-entrega-final-externos.md) | completed | — | API, frontend |
+| FEAT-FORMULARIO-INTELIGENTE-ENTREGA | [Formulario inteligente de envío y entrega](033-formulario-inteligente-entrega.md) | completed | — | API, frontend |
+| BUG-CONSULTA-COLLATIONS-ESTADO | [Compatibilidad de colaciones en consulta](034-consulta-colaciones-estado.md) | completed | — | MySQL, API |
+| 036 | [Optimización de alertas en bandeja](036-optimizacion-alertas-bandeja.md) | completed | — | MySQL, API |
+| 037 | [Entrega final de radicados internos](037-entrega-final-internos.md) | completed | — | API, frontend |
+| 043 | [Cierre de trámites informativos al abrir el documento](043-tramites-informativos-enterado.md) | completed | — | API, frontend |
+| 073 | [Política de contraseñas sin espacios](073-politica-contrasenas-sin-espacios.md) | completed | — | API, frontend |
+| 079 | [Lectura de documentos para el origen interno](079-lectura-documentos-origen-interno.md) | completed | — | API, frontend |
+| 080 | [Notificación de respuesta interna por radicado](080-notificacion-respuesta-por-radicado.md) | completed | — | API, frontend |
+| 090 | [Sincronización de entrega interna en bandejas](090-sincronizacion-entrega-interna.md) | completed | — | API, frontend |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

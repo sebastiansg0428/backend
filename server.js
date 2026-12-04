@@ -22,6 +22,10 @@ const { validarClave, huellaSolicitud, buscarIntento, reservarIntento, confirmar
 const { router: trasladosRouter, cancelarTrasladoPendiente } = require('./traslados');
 const { crearRouterEntregas } = require('./entregas-respuesta');
 const { crearRouterInternas, registrarRecepcionInterna, internaIndividual } = require('./respuestas-internas');
+const {
+    crearAccesoPortal, crearRouterPortalPublico, crearRouterPortalAdministracion,
+    crearRouterEntregasWebAdministracion
+} = require('./portal-externo');
 const { esGlobalExterno, puedeVerContenidoGlobal, resumirAsignaciones } = require('./globales');
 const {
     router: authRouter, autenticar, permitirRoles, filtroDependencia, filtroLecturaRadicado,
@@ -47,6 +51,7 @@ const uploadRespuestasDir = path.join(uploadDir, 'respuestas');
 if (!fs.existsSync(uploadRespuestasDir)) {
     fs.mkdirSync(uploadRespuestasDir, { recursive: true });
 }
+const sesionesPortal = new Map();
 
 async function registrarAperturaDocumentoOriginal(req, documento) {
     if (req.usuario.rol !== 'funcionario' || !documento?.radicado_dependencia_id) return;
@@ -96,8 +101,13 @@ async function registrarAperturaDocumentoOriginal(req, documento) {
     }
 }
 
+// El portal publico tiene autenticacion propia por PIN y token efimero; debe
+// resolverse antes de la sesion interna de funcionarios.
+app.use('/api/public/portal', crearRouterPortalPublico({ pool, uploadDir, sesiones: sesionesPortal }));
 app.use('/api', authRouter);
 app.use('/api', autenticar);
+app.use('/api/public/portal', crearRouterPortalAdministracion({ pool, sesiones: sesionesPortal }));
+app.use('/api', crearRouterEntregasWebAdministracion({ pool }));
 app.use('/api', trasladosRouter);
 app.use('/api', crearRouterEntregas(uploadDir));
 app.use('/api', crearRouterInternas(uploadDir));
@@ -590,6 +600,7 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
         conexionIntento = null;
         let numeroRadicado;
         let respuestaConfirmada;
+        let portalAcceso = { disponible: false, pin: null };
         try {
             if (!intentoReservado) await connection.beginTransaction();
             const anoRadicacion = Number(fechaRecepcion.slice(0, 4));
@@ -687,6 +698,9 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
                     fechaLimite
                 ]
             );
+            if (tipoComunicacion === 'Externa') {
+                portalAcceso = await crearAccesoPortal(connection, numeroRadicado, instanteRecepcion);
+            }
             await registrarEventoRadicado(connection, req, {
                 numeroRadicado,
                 tipo: 'regla_respuesta_aplicada',
@@ -770,7 +784,11 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
                 } : null,
                 tipo_comunicacion: tipoComunicacion
             };
-            if (req.claveRadicacion) await confirmarIntento(connection, req, respuestaConfirmada);
+            if (req.claveRadicacion) {
+                // El PIN se entrega solo en la respuesta inicial y nunca se
+                // persiste dentro del JSON de idempotencia.
+                await confirmarIntento(connection, req, { ...respuestaConfirmada });
+            }
             commitIntentado = true;
             await connection.commit();
         } catch (error) {
@@ -782,6 +800,8 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
 
         console.log(`✅ Radicado ${numeroRadicado} guardado correctamente.`);
 
+        if (portalAcceso.pin) respuestaConfirmada.portal_pin = portalAcceso.pin;
+        respuestaConfirmada.portal_disponible = portalAcceso.disponible;
         return res.status(200).json(respuestaConfirmada);
 
     } catch (error) {

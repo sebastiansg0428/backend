@@ -20,6 +20,7 @@ separada y no como estado.
 | 079 | [Lectura de documentos para el origen interno](079-lectura-documentos-origen-interno.md) | completed | — | API, frontend |
 | 080 | [Notificación de respuesta interna por radicado](080-notificacion-respuesta-por-radicado.md) | completed | — | API, frontend |
 | 090 | [Sincronización de entrega interna en bandejas](090-sincronizacion-entrega-interna.md) | completed | — | API, frontend |
+| FEAT-092 | [Portal externo para ciudadano o entidad externa](092-portal-externo-ciudadano.md) | completed | — | MySQL, API, frontend |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

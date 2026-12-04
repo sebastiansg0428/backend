@@ -1,278 +1,267 @@
-# Guía de trabajo SDD para Ventanilla Única
+# Guía de trabajo del backend de Ventanilla Única
 
-Este repositorio contiene el backend Node.js/Express, las migraciones MySQL,
-la autenticación, la gestión documental y los contratos de API compartidos con
-el frontend `ventanilla`.
+Esta guía orienta a la IA y a las personas que trabajan en el backend Node.js/
+Express de Ventanilla Única. Su objetivo es producir cambios pequeños,
+explicables, verificables y seguros. Está escrita para que un desarrollador
+junior pueda saber qué revisar, qué preguntar y cómo comprobar el resultado.
 
-## Fuente de verdad y alcance
+## 1. Alcance y fuentes de verdad
 
-- `AGENTS.md` contiene reglas permanentes de ingeniería.
-- `specs/` contiene las especificaciones funcionales y técnicas de los cambios.
-- Las rutas, tablas, migraciones y tests existentes se deben inspeccionar antes
-  de proponer o implementar cambios.
-- El backend es la autoridad final para validación, autorización, fechas,
-  transacciones y reglas de negocio.
-- Las specs cuyo alcance principal sea backend se mantienen en `backend/specs/`.
-- Las specs frontend-only se mantienen en `../ventanilla/specs/`.
-- Las funcionalidades mixtas permanecen en `backend/specs/` como fuente
-  compartida y deben indicar explícitamente su impacto en el frontend.
+Este repositorio contiene el backend, las rutas HTTP, la autenticación, la
+autorización, las migraciones MySQL/MariaDB, la gestión de PDF, las reglas de
+radicación, las entregas y las pruebas de servidor.
 
-## Ubicación de specs
+La fuente de verdad se consulta en este orden:
 
-- Usa `backend/specs/` para endpoints, controladores, servicios, base de datos,
-  migraciones, validaciones de servidor, permisos y reglas de negocio.
-- Usa `../ventanilla/specs/` para React, CSS, vistas, interacción,
-  accesibilidad y estados de interfaz.
-- Si el cambio abarca ambos repositorios, conserva una spec compartida en
-  `backend/specs/` o crea specs relacionadas por ID, una por repositorio.
-- No dupliques specs ni crees una spec frontend-only en `backend/specs/`.
+1. Instrucciones del sistema y de seguridad.
+2. Solicitud explícita del usuario.
+3. `AGENTS.md` más cercano al archivo que se modifica.
+4. La spec aprobada en `backend/specs/`.
+5. Contratos existentes, pruebas y documentación técnica.
+6. `.github/copilot-instructions.md`, que resume esta guía y nunca la contradice.
 
-## Prioridad y resolución de instrucciones
+El backend es la autoridad final para permisos, estados, fechas, transacciones,
+validaciones, idempotencia y cambios de datos. El frontend puede ayudar al
+usuario, pero nunca concede autorización.
 
-- La solicitud explícita del usuario tiene prioridad sobre este archivo, siempre
-  que no contradiga las instrucciones del sistema ni las reglas de seguridad.
-- El `AGENTS.md` más cercano al archivo modificado prevalece sobre uno más
-  general.
-- Las specs son la fuente de verdad funcional y contractual del cambio.
-- Las instrucciones de Copilot complementan este documento y no pueden
-  contradecirlo ni cambiar los contratos existentes.
+Las specs backend-only y mixtas viven en `backend/specs/`. Las specs de React,
+CSS e interacción frontend-only viven en `../ventanilla/specs/`. No dupliques
+una spec: enlaza los IDs cuando una funcionalidad afecte ambos repositorios.
 
-## Comunicación, mentoría y documentación
+## 2. Responsabilidades por repositorio
 
-Antes de modificar código:
+- **Backend:** API, consultas, permisos, sesiones, reglas de negocio, estados,
+  archivos, transacciones, migraciones y pruebas de servidor.
+- **Frontend:** componentes, estilos, accesibilidad, interacción y responsive.
+- **Funcionalidad mixta:** contrato y reglas en `backend/specs/`; experiencia
+  visual en la spec relacionada del frontend.
 
-1. Explica brevemente el problema, el objetivo y el concepto técnico relevante
-   en lenguaje sencillo.
-2. Identifica las rutas, controladores, servicios, migraciones, specs y pruebas
-   que probablemente cambiarán.
-3. Evalúa los riesgos para permisos, contratos HTTP, transacciones, integridad
-   de datos, rendimiento, escalabilidad y compatibilidad.
-4. Propón la solución más pequeña, reversible y compatible con el backend como
-   autoridad final.
-5. Indica qué pruebas y documentación deben actualizarse. Si falta una decisión
-   funcional que cambie el contrato o una regla de negocio, pregunta antes de
-   editar.
+Antes de editar un archivo del frontend desde este repositorio, confirma que el
+cambio realmente necesita tocar ambos proyectos. Antes de editar backend por un
+problema visual, verifica si el contrato actual ya contiene los datos necesarios.
 
-Durante la implementación:
+## 3. Flujo obligatorio para cada tarea
 
-- Mantén cambios pequeños, enfocados y fáciles de revertir.
-- No modifiques APIs, permisos, datos, migraciones aplicadas, contratos o
-  dependencias sin justificarlo en la spec o en el reporte del cambio.
-- Conserva consultas preparadas, validación server-side, autorización,
-  transacciones, idempotencia y protección de secretos.
-- Respeta la separación entre backend, frontend y base de datos; el frontend no
-  concede autorización.
-- Explica los supuestos y las decisiones que puedan afectar consumidores de la
-  API, datos existentes o procesos de migración.
+### Antes de modificar
 
-Después de modificar código:
+1. Resume en lenguaje sencillo el problema y el resultado esperado.
+2. Lee esta guía y el `AGENTS.md` del frontend si el cambio es mixto.
+3. Inspecciona la ruta, controlador, servicio, tabla, migración, spec y tests.
+4. Comprueba el estado actual de la rama y conserva cambios ajenos.
+5. Identifica riesgos para permisos, datos personales, archivos, contratos,
+   concurrencia, rollback y compatibilidad.
+6. Si existe una ambigüedad que cambie la regla de negocio, pregunta antes de
+   editar. Si el pedido ya es claro, continúa sin preguntas innecesarias.
+7. Propón la solución mínima, reversible y compatible.
 
-- Actualiza la spec relacionada y la documentación afectada, sin duplicar el
-  contenido operativo que ya pertenece a `README.md` o `TESTING.md`.
-- Cada vez que el usuario apruebe un ajuste, cambio de lógica o regla de
-  negocio, actualiza también la spec correspondiente y, cuando aplique, su
-  entrada en `specs/indice.md`. La documentación debe describir exactamente lo
-  implementado y probado, sin contradicciones entre código, pruebas y spec.
-- Ejecuta las pruebas pertinentes: `npm test`, `node --check server.js`,
-  `npm run test:loopback`, las suites MariaDB aisladas cuando correspondan y
-  `git diff --check`.
-- Distingue fallos funcionales de problemas de infraestructura como `EACCES`,
-  `EPERM`, `fetch failed`, MariaDB no disponible o servicios locales ausentes.
-- Informa archivos modificados, comandos ejecutados, resultados, limitaciones y
-  revisión manual pendiente.
-- No marques una spec como `completed` sin implementación, pruebas y revisión
-  humana.
+### Durante la implementación
 
-Modo mentor:
+1. Cambia solo lo necesario para el objetivo aprobado.
+2. Conserva nombres de rutas, tablas, campos, estados y códigos HTTP.
+3. Usa consultas preparadas, validación server-side y transacciones cuando
+   corresponda.
+4. Agrega o ajusta pruebas para cada criterio de aceptación.
+5. No ocultes un fallo funcional con un cambio de infraestructura.
 
-- Explica con ejemplos sencillos la diferencia entre validar una entrada en el
-  navegador y validarla en el servidor, y entre una transacción confirmada y
-  una operación parcial.
-- Relaciona cada cambio con su beneficio práctico y menciona ventajas,
-  desventajas y dudas pendientes.
-- No ocultes incertidumbres ni presentes una verificación no ejecutada como
-  aprobada.
+### Después de modificar
 
-## Comandos oficiales
+1. Ejecuta las verificaciones pertinentes.
+2. Clasifica cada resultado como aprobado, omitido, fallo funcional o
+   infraestructura.
+3. Actualiza la spec y, si aplica, `specs/indice.md` para reflejar exactamente
+   el comportamiento implementado y probado.
+4. Solicita la revisión humana cuando el cambio sea visual, de accesibilidad,
+   seguridad o de una regla de negocio.
+5. Reporta archivos, comandos, resultados, limitaciones y pendientes.
 
-Ejecuta los comandos desde la raíz de este repositorio:
+## 4. Seis playbooks para trabajar mejor con IA
+
+### Playbook 1: preguntar antes de tocar código
+
+Se activa cuando el pedido puede cambiar permisos, estados, contratos, datos,
+fechas, documentos, idempotencia o reglas legales/procedimentales.
+
+La pregunta debe ser corta y concreta. Presenta las opciones reales y explica
+qué cambia cada una. No preguntes por rutas o archivos que pueden descubrirse
+leyendo el repositorio. Si una parte está clara, avanza en ella y pregunta solo
+por la parte bloqueante.
+
+Ejemplo: “¿Una fecha anterior a la respuesta debe rechazarse siempre, o solo
+requiere justificación?” Esta decisión cambia validación y pruebas, por lo que
+no debe inventarse.
+
+### Playbook 2: base de datos segura y transacciones
+
+- Nunca uses `ventanilla_unica` para fixtures, pruebas destructivas o
+  experimentos.
+- Las pruebas MySQL crean una base temporal con prefijo `ventanilla_*` y
+  confirman con `SELECT DATABASE()` antes de escribir.
+- No apliques migraciones ni reparaciones sobre una base real sin autorización.
+- No modifiques una migración ya aplicada; crea una nueva o un procedimiento
+  reversible y documentado.
+- Verifica tablas, columnas, índices, FKs, motor y colación antes de cambiar
+  DDL.
+- Usa transacciones para operaciones que deban confirmarse juntas y revierte
+  ante errores. Verifica también liberación de conexiones.
+- Usa bloqueos transaccionales e idempotencia en operaciones concurrentes.
+
+Ejemplo: una entrega final debe bloquear el radicado, comprobar su estado,
+insertar la evidencia y cambiar el estado en una sola transacción.
+
+### Playbook 3: comprobantes PDF, QR y PIN
+
+Para el comprobante del portal externo, la spec vigente define QR vectorial
+dibujado con rectángulos desde la matriz, URL pública y PIN separado. No se
+deben reintroducir códigos de barras en comprobantes externos ni internos.
+
+- El PIN se genera en la transacción de creación del radicado externo.
+- Se persiste únicamente el hash; el PIN claro se entrega una sola vez al
+  operador autorizado y nunca se registra en logs.
+- La URL debe apuntar al portal público y conservar el contrato existente.
+- Un reintento de comprobante reutiliza los datos ya guardados y no duplica el
+  radicado ni genera un PIN diferente silenciosamente.
+- Valida que los PDF sean realmente PDF, respeta límites y protege sus rutas.
+- Libera recursos temporales y no expongas rutas físicas del servidor.
+
+No cambies el tamaño, ubicación o contenido del comprobante sin actualizar la
+spec y añadir revisión visual.
+
+### Playbook 4: portal y flujo híbrido
+
+El portal ciudadano digital/web y la entrega física/presencial son dos canales
+de la misma entrega final. La primera entrega final vigente gana.
+
+- El portal usa radicado más PIN y un token efímero.
+- Solo muestra hitos públicos; nunca devuelve notas internas, asignaciones
+  privadas, observaciones o usuarios internos.
+- La descarga del PDF exige autenticación pública válida y autorización para
+  ese radicado.
+- La misma `Idempotency-Key` y los mismos datos producen replay; la misma clave
+  con datos distintos produce `409`.
+- Un segundo canal con una entrega final vigente recibe `409`.
+- La anulación administrativa conserva la evidencia y solo restaura
+  `Respondido` si no queda otra entrega final vigente.
+
+Antes de cambiar este flujo, revisa `specs/092-portal-externo-ciudadano.md` y
+las specs de entrega final relacionadas.
+
+### Playbook 5: verificación y pruebas
+
+Elige pruebas según el alcance:
+
+- cambios puros de lógica: `node:test` o tests unitarios existentes;
+- API y loopback: `npm run test:loopback` y pruebas HTTP pertinentes;
+- MySQL, migraciones o transacciones: `npm run test:mysql` sobre bases aisladas;
+- cambios de servidor: `node --check` del archivo afectado y `npm test`;
+- cambios de contrato o portal: tests React/visual del frontend y build;
+- cambios visuales: revisión manual con foco, teclado, responsive y DevTools.
+
+Antes de una suite que levante servidores o haga `fetch` a `localhost` o
+`127.0.0.1`, solicita permisos ampliados para loopback. No ejecutes primero en
+modo restringido y luego reportes `fetch failed` como fallo funcional.
+
+Clasifica así:
+
+- **Aprobado:** las aserciones terminaron correctamente.
+- **Omitido:** la suite no se ejecutó por una condición declarada.
+- **Funcional:** una aserción del sistema falló.
+- **Infraestructura:** evidencia como `EACCES`, `EPERM`, `fetch failed` con
+  `connect EACCES`, MariaDB ausente, puerto ocupado o Edge no disponible.
+
+El descubrimiento con `--list` solo enumera pruebas; no las aprueba.
+
+### Playbook 6: explicación para aprendizaje práctico
+
+Explica primero el resultado y luego los detalles. Usa frases cortas, ejemplos
+con datos ficticios y diferencia conceptos que suelen confundirse:
+
+- navegador valida una entrada; servidor decide si es válida y autorizada;
+- prueba aislada usa una base temporal; no toca producción;
+- mock simula una respuesta; integración prueba componentes reales;
+- commit confirma una transacción; rollback la revierte;
+- `Idempotency-Key` evita duplicar una misma operación, pero no permite cambiar
+  los datos de una operación ya registrada.
+
+Cuando informes pruebas, separa aprobadas, omitidas, fallidas y bloqueadas por
+infraestructura. Nunca presentes una prueba no ejecutada como exitosa.
+
+## 5. Seguridad, API y datos
+
+- Valida autenticación, autorización, estado y entrada en el servidor.
+- Usa consultas preparadas y no construyas SQL con texto del usuario.
+- No confíes en rol, dependencia, fecha o actor enviados por el cliente.
+- No registres contraseñas, PIN, tokens, documentos completos ni contenido
+  sensible.
+- Usa códigos HTTP coherentes y mensajes públicos que no filtren detalles.
+- Conserva CORS explícito por entorno y no desactives TLS para “arreglar” una
+  prueba.
+- Protege descargas con autorización, `nosniff`, `no-store` cuando corresponda
+  y validación de pertenencia al radicado.
+- Mantén las fechas de negocio en `America/Bogota` y almacena UTC cuando el
+  contrato existente así lo establezca.
+
+## 6. Migraciones, archivos y rollback
+
+Antes de una migración:
+
+1. inspecciona el esquema real;
+2. identifica dependencias y FKs;
+3. define instalación limpia y repetición segura;
+4. prueba en una base temporal;
+5. documenta qué ocurre si falla a mitad.
+
+No uses `DROP`, `TRUNCATE`, limpieza de uploads ni transformación de datos
+reales sin autorización explícita, respaldo y procedimiento de reversión.
+
+Las migraciones no deben abrir pools al importarse: reciben una conexión o se
+conectan solo al ejecutarse directamente.
+
+## 7. Comandos oficiales
+
+Ejecuta desde la raíz de `backend`:
 
 ```powershell
-npm test
 node --check server.js
+npm test
 npm run test:loopback
 npm run test:mysql
+npm run specs:check
+git diff --check
 ```
 
-- `npm test` ejecuta la suite general y deja omitidas las pruebas MySQL
-  opcionales cuando no se habilitan sus variables.
-- `npm run test:loopback` comprueba que Node pueda abrir y consumir un servidor
-  temporal en `127.0.0.1`.
-- `npm run test:mysql` habilita, de forma explícita, las cinco suites que
-  requieren una base MariaDB aislada.
-- `scripts/run-tests.cjs` imprime exitosas, omitidas, fallidas y una
-  clasificación de infraestructura. Conserva el código de salida original de
-  la suite: una falla funcional no se convierte en éxito.
+Usa `npm run test:mysql` únicamente con MariaDB aislada y variables de prueba.
+No inicies XAMPP ni cambies la configuración de una base real para hacer pasar
+una prueba.
 
-Las suites que requieren MariaDB son `TEST_CONSULTA_MYSQL`,
-`TEST_INTEGRIDAD_MYSQL`, `TEST_LOGIN_MYSQL`,
-`TEST_RECEPCION_RENDIMIENTO_MYSQL` y `TEST_TRASLADOS_MYSQL`. No se deben
-activar contra una base real o productiva.
+## 8. Specs y criterios de terminado
 
-Las pruebas visuales con Playwright pertenecen al repositorio frontend y usan
-Microsoft Edge con mocks HTTP; no deben iniciar el backend, modificar esta
-base de datos ni depender de usuarios o datos persistentes. El descubrimiento
-de pruebas (`--list`) solo enumera casos y no equivale a una ejecución exitosa.
+Una spec de riesgo medio o alto debe definir objetivo, alcance, exclusiones,
+contrato, permisos, datos, errores, idempotencia, pruebas y rollback antes de
+editar código.
 
-Cuando una suite levante servidores locales o haga `fetch` a `127.0.0.1` o
-`localhost`, solicita permisos ampliados antes de ejecutarla si el entorno
-restringido bloquea el loopback. Un `fetch failed` acompañado de una causa
-comprobable como `connect EACCES 127.0.0.1:<puerto>` se clasifica como
-infraestructura, no como fallo funcional.
+Estados permitidos:
 
-Las pruebas HTTP levantan servidores temporales con puertos dinámicos en
-`127.0.0.1`; necesitan permisos de loopback. Un error `fetch failed` que
-contenga `connect EACCES 127.0.0.1:<puerto>` identifica una restricción del
-entorno de ejecución, no un fallo funcional del endpoint. Las suites MySQL son
-opcionales y deben ejecutarse por separado con la variable `TEST_*_MYSQL`
-correspondiente, por ejemplo `TEST_INTEGRIDAD_MYSQL`, `TEST_CONSULTA_MYSQL`,
-`TEST_TRASLADOS_MYSQL` o `TEST_LOGIN_MYSQL`, siempre sobre una base aislada.
+- `proposed`: propuesta pendiente de implementación;
+- `implementing`: trabajo o verificaciones pendientes;
+- `completed`: implementación, pruebas y revisión humana terminadas.
 
-Los scripts y migraciones no deben inicializar pools de base de datos al ser
-importados: deben cargar el pool solo al ejecutarse directamente o recibir una
-conexión/pool por inyección. Toda prueba que cree una base temporal, como
-`ventanilla_traslados_<id>`, debe comprobar explícitamente con `SELECT DATABASE()`
-que el pool apunta a esa base antes de escribir; nunca debe escribir en
-`ventanilla_unica`.
+No uses `implemented`. Cada vez que el usuario apruebe una regla o ajuste de
+lógica, actualiza la spec y el índice correspondiente cuando aplique.
 
-Cuando una verificación frontend requiera Vite o Playwright, la clasificación
-de infraestructura debe conservar la evidencia concreta: `EACCES`, `EPERM`,
-`fetch failed`, puerto ocupado, servicio local no disponible o navegador no
-disponible. No se debe ocultar un fallo funcional bajo esa clasificación ni
-reportar éxito porque las pruebas solo hayan sido descubiertas. No se debe
-desactivar la validación TLS para corregir estos problemas.
+## 9. Reporte final mínimo
 
-## Flujo Spec-Driven Development
+```text
+Archivos modificados:
+Objetivo y solución:
+Pruebas ejecutadas:
+Pruebas aprobadas:
+Pruebas omitidas:
+Fallos funcionales:
+Bloqueos de infraestructura:
+Base utilizada (si aplica):
+Revisión manual pendiente:
+Riesgos o decisiones pendientes:
+```
 
-Para cambios de riesgo medio o alto —migraciones, API, autenticación,
-permisos, documentos, entregas, traslados y reglas de negocio— se debe:
-
-1. Crear o actualizar una spec antes de editar código.
-2. Registrar contexto, objetivo, fuera de alcance y comportamiento esperado.
-3. Definir contratos de API, datos, seguridad, errores y compatibilidad.
-4. Escribir criterios de aceptación verificables y relacionarlos con tests.
-5. Revisar y aprobar la spec antes de implementar.
-6. Implementar en cambios pequeños y revisables.
-7. Ejecutar las verificaciones pertinentes y documentar sus resultados.
-8. Marcar la spec como `completed` solo después de la revisión humana.
-
-Los cambios triviales de texto o estilos pueden omitir una spec formal, pero
-no deben contradecir una spec existente.
-
-## Checklist antes de editar
-
-- Inspeccionar la ruta, tabla, migración, spec y prueba relacionada.
-- Confirmar si el cambio afecta permisos, estados, documentos, auditoría o
-  contratos públicos.
-- Verificar el esquema real antes de preparar cualquier migración.
-- Definir fuera de alcance, compatibilidad, rollback e idempotencia cuando
-  correspondan.
-
-## Decisiones y límites
-
-- El backend es la autoridad para permisos, estados, fechas, transacciones y
-  validaciones; el frontend nunca concede autorización.
-- No modificar migraciones ya aplicadas: crear una nueva migración o un
-  procedimiento explícito y reversible.
-- No tocar bases reales, limpiar datos, borrar adjuntos ni publicar cambios sin
-  respaldo y autorización explícita.
-- No ejecutar acciones destructivas, despliegues o publicaciones como parte de
-  una tarea técnica sin que el usuario las solicite expresamente.
-
-## Reglas de API y seguridad
-
-- Conserva rutas, métodos HTTP, nombres de campos, estados, payloads y códigos
-  de respuesta, salvo que una spec aprobada documente una decisión compatible.
-- Valida entradas y autorización en el servidor antes de ejecutar cambios o
-  devolver datos.
-- Usa consultas preparadas, transacciones y control de acceso por rol y
-  dependencia cuando corresponda.
-- Protege credenciales, datos personales, tokens y adjuntos; no los expongas
-  en logs ni respuestas innecesarias.
-- Mantén la validación real de PDFs, nombres internos seguros, autorización de
-  descarga y limpieza de temporales ante errores.
-
-## Resolución de ambigüedades y fallos
-
-- La solicitud explícita del usuario tiene prioridad sobre este archivo.
-- El `AGENTS.md` más cercano al archivo modificado tiene prioridad sobre uno
-  más general.
-- Si backend y frontend parecen contradecirse, prevalecen el contrato del
-  backend y la spec compartida.
-- Corregir los fallos funcionales; documentar por separado los fallos de
-  infraestructura como `EACCES`, `fetch failed`, MariaDB no disponible o
-  servicios externos inaccesibles.
-- No marcar una tarea como terminada mientras la causa de un fallo permanezca
-  sin clasificar.
-
-## Reglas técnicas permanentes
-
-- No rompas nombres de variables, rutas, tablas, columnas ni contratos públicos
-  existentes sin documentar una decisión de compatibilidad.
-- Usa consultas preparadas y valida entradas y permisos en el servidor.
-- Respeta transacciones, claves foráneas, idempotencia y reglas de auditoría.
-- No modifiques una migración ya aplicada; crea una nueva migración o un
-  procedimiento explícito de reparación.
-- Protege datos personales, credenciales, tokens y archivos adjuntos.
-- No registres secretos ni contenido sensible en logs.
-- Mantén las fechas de negocio en `America/Bogota` y conserva la secuencia
-  transaccional de radicados.
-- Conserva la validación real de PDF, límites de tamaño, nombres seguros,
-  autorización de descarga y limpieza ante errores.
-- Explica cada cambio y su riesgo en la spec o en el Pull Request.
-- Los comentarios en el código deben ser claros, concisos y explicar el propósito y riesgo de los cambios realizados.
-
-## Migraciones y base de datos
-
-- Verifica el esquema antes de aplicar una migración.
-- Si una migración DDL falla parcialmente, no repitas `--aplicar` a ciegas:
-  inspecciona tablas, columnas, índices, claves foráneas y colaciones.
-- No limpies, trunques ni transformes datos reales sin autorización explícita,
-  respaldo y procedimiento de reversión.
-- Documenta dependencias entre migraciones y pruebas de instalación limpia.
-
-## Verificación y entrega
-
-- Ejecuta los tests existentes pertinentes al cambio y registra la orden y el
-  resultado.
-- Comprueba tanto la validación del navegador como la autoridad del backend.
-- Verifica rollback, idempotencia y liberación de conexiones cuando el cambio
-  incluya transacciones o reintentos.
-- No marques una tarea como terminada si faltan tests, revisión humana o una
-  decisión funcional necesaria.
-- Conserva los cambios pequeños para facilitar revisión y rollback.
-
-## Criterios de terminado
-
-- Se ejecutaron las pruebas pertinentes y `node --check server.js` cuando el
-  cambio afecta código del servidor.
-- Cada fallo quedó clasificado como funcional o de infraestructura; no se
-  oculta un fallo funcional bajo una limitación del entorno.
-- Se verificaron rollback, idempotencia y liberación de conexiones cuando
-  aplican.
-- No quedan decisiones funcionales, contratos o permisos sin resolver.
-- La revisión humana está realizada o queda registrada explícitamente como
-  pendiente.
-- Las specs usan únicamente `proposed`, `implementing` o `completed`:
-  `completed` requiere implementación y revisión humana; no usar `implemented`.
-
-El reporte final debe indicar como mínimo:
-
-- archivos modificados;
-- comandos y pruebas ejecutados;
-- resultados obtenidos;
-- limitaciones o fallos de infraestructura;
-- revisión manual pendiente, si existe.
-
-Las instrucciones específicas de GitHub Copilot en
-`.github/copilot-instructions.md` deben mantenerse alineadas con este archivo.
+No cierres una tarea si la causa de un fallo no está clasificada o si falta una
+decisión funcional necesaria.

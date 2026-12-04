@@ -20,7 +20,10 @@ if (mysql) {
         'TEST_LOGIN_MYSQL',
         'TEST_RECEPCION_RENDIMIENTO_MYSQL',
         'TEST_TRASLADOS_MYSQL',
-        'TEST_MIGRACION_029_MYSQL'
+        'TEST_MIGRACION_029_MYSQL',
+        'TEST_MIGRACION_032_MYSQL',
+        'TEST_MIGRACION_033_MYSQL',
+        'TEST_PORTAL_PUBLICO_MYSQL'
     ]) {
         environment[variable] = '1';
     }
@@ -33,7 +36,10 @@ const archivos = mysql
         'test/limites-login-mysql.test.js',
         'test/recepcion-rendimiento-mysql.test.js',
         'test/traslados-mysql.test.js',
-        'test/migracion-029-reparacion-mysql.test.js'
+        'test/migracion-029-reparacion-mysql.test.js',
+        'test/migracion-032-portal-externo-mysql.test.js',
+        'test/migracion-033-pin-cifrado-mysql.test.js',
+        'test/portal-externo-mysql.test.js'
     ]
     : archivosDePrueba(path.join(process.cwd(), 'test'));
 

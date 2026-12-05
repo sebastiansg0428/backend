@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const poolPredeterminado = require('./db');
 const { reservarIntento } = require('./limites-login');
-const { permitirRoles, autorizarGestionRadicado } = require('./auth');
+const { permitirRoles, crearMiddlewareAutorizarGestionRadicado } = require('./auth');
 const { registrarEventoRadicado } = require('./audit-log');
 
 const DURACION_TOKEN_MS = 15 * 60 * 1000;
@@ -599,7 +599,8 @@ function crearRouterPortalPublico({
 
 function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones = new Map() } = {}) {
     const router = express.Router();
-    router.get('/reimpresion/:numero_radicado', permitirRoles('administrador', 'ventanilla'), autorizarGestionRadicado, async (req, res, next) => {
+    const autorizarGestionConPool = crearMiddlewareAutorizarGestionRadicado(pool);
+    router.get('/reimpresion/:numero_radicado', permitirRoles('administrador', 'ventanilla'), autorizarGestionConPool, async (req, res, next) => {
         try {
             const numero = normalizarRadicado(req.params.numero_radicado);
             if (!numero) throw fallo(400, 'Numero de radicado invalido.');

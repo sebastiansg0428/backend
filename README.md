@@ -1469,6 +1469,26 @@ eliminan al terminar, sin modificar cuentas reales.
 Cambiar un usuario revoca sus sesiones. Para produccion: HTTPS, cookies HttpOnly,
 almacen persistente de sesiones y configuracion de origenes CORS/proxy.
 
+#### AUD-006: alcance de las sesiones en memoria
+
+La implementacion actual conserva las sesiones internas en memoria durante 8
+horas y los tokens publicos durante 15 minutos. Reiniciar Node invalida las
+sesiones del proceso. Los tokens tampoco se comparten entre replicas, por lo
+que esta configuracion es adecuada para desarrollo o una sola instancia del
+backend, pero no para un despliegue distribuido.
+
+Si se usa un balanceador con varias replicas mientras esta limitacion exista,
+se necesita afinidad de sesion; aun asi, perder una replica invalida las
+sesiones que esta tenia. AUD-006 queda documentado y aplazado, sin cambiar la
+autenticacion actual, los endpoints ni la duracion de las sesiones.
+
+La solucion futura recomendada es Redis como almacen compartido. Debera usar
+TTL para ambos tipos de token y soportar logout, revocacion por usuario e
+invalidacion de tokens publicos por radicado en todas las replicas. Tambien
+debera fallar de forma segura si Redis no esta disponible y nunca registrar
+tokens completos en logs. Esa fase requerira una dependencia y configuracion
+de infraestructura nuevas; no forma parte de la instalacion actual.
+
 ### Permisos
 
 | Accion | administrador | ventanilla | funcionario |

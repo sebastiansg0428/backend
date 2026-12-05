@@ -334,7 +334,9 @@ repositorio. La ruta interna
 Administrador o Ventanilla, además de la autorización existente sobre el
 radicado. Devuelve solo el mismo PIN necesario para reconstruir el comprobante,
 con `Cache-Control: no-store`; no crea radicados, no rota el PIN y no cambia
-estados.
+estados. La autorización recibe explícitamente el mismo `pool` que usa la
+ruta de reimpresión, para evitar consultar permisos y datos del PIN en bases
+distintas cuando se usan pools aislados.
 
 `ConsultaRadicados.jsx` usa esa ruta solo para radicados externos que no traen
 el PIN en la fila. El generador actual reconstruye la URL pública determinística
@@ -432,3 +434,25 @@ persistentes.
 La revisión manual mediante Dev Tunnel confirmó que `20:35 UTC` se muestra
 como `3:35 p. m.` en Bogotá, mientras recepción y respuesta conservan sus
 horas correctas. No quedan pendientes funcionales documentados para FEAT-092.
+
+# AUD-006: sesiones en memoria y despliegue distribuido
+
+La configuración actual conserva las sesiones internas en un `Map` durante 8
+horas y los tokens públicos en otro `Map` durante 15 minutos. Reiniciar Node
+invalida las sesiones del proceso y varias réplicas no reconocen los tokens
+creados por otra réplica. Por eso el comportamiento actual es válido para
+desarrollo o una única instancia, pero no ofrece almacenamiento compartido
+para un balanceador distribuido.
+
+AUD-006 queda documentado y aplazado. No se agregan Redis ni otra dependencia,
+no se crean migraciones y no se modifican `auth.js`, `portal-externo.js`, los
+endpoints ni las duraciones actuales. Mientras no exista un almacén compartido,
+un despliegue de varias réplicas requeriría afinidad de sesión y seguiría
+teniendo invalidaciones al perder una instancia.
+
+La fase futura recomendada usará Redis con TTL para sesiones internas y tokens
+públicos, revocación compartida por usuario, invalidación por radicado, logout
+efectivo entre réplicas, fallo seguro ante indisponibilidad y prohibición de
+registrar tokens completos en logs. Esa fase deberá probar tokens creados en
+una réplica y validados en otra, expiración, revocación e indisponibilidad del
+almacén.

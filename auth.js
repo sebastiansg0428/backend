@@ -202,21 +202,25 @@ async function autorizarRadicado(req, res, next) {
     }
 }
 
-async function autorizarGestionRadicado(req, res, next) {
-    try {
-        const filtro = filtroGestionRadicado(req.usuario);
-        const [rows] = await pool.execute(
-            `SELECT r.id FROM radicados r WHERE r.numero_radicado = ? AND ${filtro.sql} LIMIT 1`,
-            [req.params.numero_radicado, ...filtro.valores]
-        );
-        if (!rows.length) {
-            return errorHTTP(res, 404, 'Radicado no encontrado o fuera de tu dependencia.');
+function crearMiddlewareAutorizarGestionRadicado(poolAutorizacion = pool) {
+    return async function autorizarGestionRadicado(req, res, next) {
+        try {
+            const filtro = filtroGestionRadicado(req.usuario);
+            const [rows] = await poolAutorizacion.execute(
+                `SELECT r.id FROM radicados r WHERE r.numero_radicado = ? AND ${filtro.sql} LIMIT 1`,
+                [req.params.numero_radicado, ...filtro.valores]
+            );
+            if (!rows.length) {
+                return errorHTTP(res, 404, 'Radicado no encontrado o fuera de tu dependencia.');
+            }
+            return next();
+        } catch (error) {
+            return next(error);
         }
-        return next();
-    } catch (error) {
-        return next(error);
-    }
+    };
 }
+
+const autorizarGestionRadicado = crearMiddlewareAutorizarGestionRadicado();
 
 function datosUsuario(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
@@ -503,7 +507,7 @@ router.patch('/usuarios/:id/estado', autenticar, permitirRoles('administrador'),
 
 module.exports = {
     router, autenticar, permitirRoles, filtroDependencia, filtroLecturaRadicado, filtroGestionRadicado, autorizarRadicado,
-    autorizarGestionRadicado,
+    autorizarGestionRadicado, crearMiddlewareAutorizarGestionRadicado,
     hashPassword, verificarPassword, passwordValido, POLITICA_PASSWORD,
     crearSesion, revocarSesiones, datosUsuario
 };

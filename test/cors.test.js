@@ -3,11 +3,14 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const express = require('express');
 const crearMiddlewareCors = require('../cors');
+process.env.NODE_ENV = 'test';
 const app = require('../server');
 
-test('CORS valida configuracion y exige lista explicita en produccion', () => {
+test('CORS exige lista explicita fuera de entornos locales', () => {
     for (const env of [
         { NODE_ENV: 'production' },
+        { NODE_ENV: 'staging' },
+        {},
         { CORS_ALLOWED_ORIGINS: '' },
         { CORS_ALLOWED_ORIGINS: '*' },
         { CORS_ALLOWED_ORIGINS: 'null' },
@@ -17,6 +20,9 @@ test('CORS valida configuracion y exige lista explicita en produccion', () => {
         { CORS_ALLOWED_ORIGINS: 'file:///example' },
         { CORS_ALLOWED_ORIGINS: 'https://example.test,' }
     ]) assert.throws(() => crearMiddlewareCors(env), /CORS_ALLOWED_ORIGINS/);
+    for (const NODE_ENV of ['development', 'test']) {
+        assert.doesNotThrow(() => crearMiddlewareCors({ NODE_ENV }));
+    }
     assert.doesNotThrow(() => crearMiddlewareCors({
         NODE_ENV: 'production', CORS_ALLOWED_ORIGINS: 'https://example.test, https://admin.example.test'
     }));

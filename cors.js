@@ -1,9 +1,11 @@
 const cors = require('cors');
 
 function crearMiddlewareCors(env = process.env) {
+    const entorno = String(env.NODE_ENV || '').trim().toLowerCase();
+    const esEntornoLocal = ['development', 'test'].includes(entorno);
     const configurados = env.CORS_ALLOWED_ORIGINS;
-    if (env.NODE_ENV === 'production' && !configurados?.trim()) {
-        throw new Error('Configura CORS_ALLOWED_ORIGINS antes de iniciar en produccion.');
+    if (!esEntornoLocal && !configurados?.trim()) {
+        throw new Error('Configura CORS_ALLOWED_ORIGINS antes de iniciar fuera de desarrollo local.');
     }
     const origenes = configurados === undefined
         ? [

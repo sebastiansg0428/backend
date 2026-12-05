@@ -1077,12 +1077,14 @@ limpia. Las suites opt-in se ejecutan en procesos separados, sin variables
 
 ## Origenes permitidos (CORS)
 
-Fuera de produccion, si no defines `CORS_ALLOWED_ORIGINS`, se permiten
-`http://localhost:5173`, `http://127.0.0.1:5173` y
-`https://6fldsq9w-5173.use2.devtunnels.ms`. Una lista explicita sustituye
-estos valores, no los agrega. Debe contener origenes HTTP/HTTPS exactos separados
-por comas, incluyendo el puerto cuando corresponda, sin barra final, rutas,
-credenciales ni comodines. Un cambio de protocolo, host o puerto es otro origen.
+En `NODE_ENV=development` o `NODE_ENV=test`, si no defines
+`CORS_ALLOWED_ORIGINS`, se permiten `http://localhost:5173`,
+`http://127.0.0.1:5173` y `https://6fldsq9w-5173.use2.devtunnels.ms`.
+Fuera de esos entornos, incluida la ausencia de `NODE_ENV`, la lista explícita
+es obligatoria y sustituye los valores locales. Debe contener origenes
+HTTP/HTTPS exactos separados por comas, incluyendo el puerto cuando
+corresponda, sin barra final, rutas, credenciales ni comodines. Un cambio de
+protocolo, host o puerto es otro origen.
 
 En produccion configura las variables antes de iniciar (sustituye los ejemplos
 por los dominios reales del frontend):
@@ -1092,6 +1094,13 @@ $env:NODE_ENV = 'production'
 $env:CORS_ALLOWED_ORIGINS = 'https://ventanilla.example.com,https://admin.example.com'
 npm start
 ```
+
+El pool de MySQL exige `DB_HOST`, `DB_USER`, `DB_PASSWORD` y `DB_NAME` cuando
+`NODE_ENV` no es `development` ni `test`. Si falta alguna variable, el backend
+se detiene antes de crear el pool y muestra los nombres de las variables
+faltantes; no usa `root`, contraseña vacía ni `ventanilla_unica` como respaldo.
+En desarrollo local puedes usar `NODE_ENV=development`; para pruebas, el
+runner establece `NODE_ENV=test` si no estaba definido.
 
 En produccion el backend falla al iniciar si falta la lista; cualquier lista
 vacia o invalida tambien impide el arranque. Los origenes no autorizados,

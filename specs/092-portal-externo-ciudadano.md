@@ -120,11 +120,13 @@ cada solicitud pública tendrá un alcance limitado al radicado validado.
 - El estado público devuelve solo hitos y fechas: `Radicado recibido`,
   `En trámite`, `Respuesta emitida` y `Entregado`. No devuelve observaciones,
   usuarios internos, notas, asignaciones privadas ni auditoría interna.
-- La API hereda la configuración CORS global existente. En desarrollo se
-  permiten los orígenes locales y el Dev Tunnel configurado; en producción se
-  exige `CORS_ALLOWED_ORIGINS` explícito. La prueba de esta fase se ejecuta con
-  la migración 032 aplicada dentro de una base temporal aislada y verifica
-  `SELECT DATABASE()` antes de escribir.
+- La API hereda la configuración CORS global existente. En `development` y
+  `test` se permiten los orígenes locales y el Dev Tunnel configurado; en
+  producción, staging, ausencia de `NODE_ENV` o cualquier otro entorno no
+  local se exige `CORS_ALLOWED_ORIGINS` explícito. Una lista explícita sustituye
+  los valores locales. La prueba de esta fase se ejecuta con la migración 032
+  aplicada dentro de una base temporal aislada y verifica `SELECT DATABASE()`
+  antes de escribir.
 
 Los estados de respuesta y entrega se vuelven a validar en backend en cada
 llamada. El acuse digital y su idempotencia quedan para la fase posterior; esta

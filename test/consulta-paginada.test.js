@@ -93,7 +93,7 @@ test('pagina mantiene contadores globales, limita detalles y calcula alertas en 
     let commits = 0;
     let liberadas = 0;
     const connection = {
-        async query() {},
+        async query() { },
         async execute(sql, valores) {
             consultas.push({ sql, valores });
             if (sql.includes('AS coincide_filtros')) {
@@ -144,7 +144,7 @@ test('alertas de un global externo usan el estado de la asignacion consultada', 
         dependencia_responsable_id: 4, respuesta_disponible: 1,
         termino_fecha_recepcion: hoy,
         termino_dias: 2, termino_tipo_dias: 'calendario',
-        termino_fecha_limite_actual: agregarDias(hoy, 2), coincide_filtros: 1
+        termino_fecha_limite_actual: agregarDias(hoy, 2, 'calendario'), coincide_filtros: 1
     };
     const respondida = {
         ...pendiente, numero_radicado: 'RAD-GLOBAL-COMPLETO', radicado_dependencia_id: 11,
@@ -155,14 +155,14 @@ test('alertas de un global externo usan el estado de la asignacion consultada', 
         seguimiento_dependencia_id: 5, seguimiento_estado: 'Enterado', coincide_filtros: 1
     };
     const connection = {
-        async query() {},
+        async query() { },
         async execute(sql) {
             if (sql.includes('AS coincide_filtros')) return [[pendiente, respondida, enterada]];
             if (sql.includes('SELECT r.*,')) return [[pendiente]];
             throw new Error('Consulta inesperada: ' + sql);
         },
-        async commit() {},
-        release() {}
+        async commit() { },
+        release() { }
     };
 
     const resultado = await consultarPagina(
@@ -233,15 +233,15 @@ test('semaforo agrupado de global externo responde al flujo global sin alterar a
         }
     ];
     const connection = {
-        async query() {},
+        async query() { },
         async execute(sql) {
             if (sql.includes('COALESCE(SUM')) return [[{ total: 1, hoy: 0 }]];
             if (sql.includes('AS coincide_filtros')) return [[]];
             if (sql.includes('SELECT r.*,')) return [filas];
             throw new Error('Consulta inesperada: ' + sql);
         },
-        async commit() {},
-        release() {}
+        async commit() { },
+        release() { }
     };
 
     const resultado = await consultarPagina(
@@ -280,7 +280,7 @@ test('calcula respuesta interna pendiente solo para radicados respondidos', () =
 test('consulta revierte y explicita fallos de lectura y rollback', async () => {
     let destruida = false;
     const connection = {
-        async query() {},
+        async query() { },
         async execute() { throw new Error('lectura fallida'); },
         async rollback() { throw new Error('rollback fallido'); },
         destroy() { destruida = true; },
@@ -292,14 +292,16 @@ test('consulta revierte y explicita fallos de lectura y rollback', async () => {
 });
 
 test('HTTP paginado valida filtros y deriva la vista de origen de la sesion', async t => {
-    let usuario = { id: 98761, nombre: 'Fixture consulta', rol: 'funcionario',
-        dependencia_id: 3, dependencia_nombre: 'Oficina ficticia', activo: 1 };
+    let usuario = {
+        id: 98761, nombre: 'Fixture consulta', rol: 'funcionario',
+        dependencia_id: 3, dependencia_nombre: 'Oficina ficticia', activo: 1
+    };
     const token = crearSesion(usuario.id);
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async () => [[usuario]]);
     const consultas = [];
     t.mock.method(pool, 'getConnection', async () => ({
-        async query() {},
+        async query() { },
         async execute(sql, values) {
             consultas.push({ sql, values });
             if (sql.includes('COALESCE(SUM')) return [[{ total: 0, hoy: 0 }]];
@@ -308,8 +310,8 @@ test('HTTP paginado valida filtros y deriva la vista de origen de la sesion', as
             if (sql.includes('LIMIT ? OFFSET ?')) return [[]];
             throw new Error(`Consulta inesperada: ${sql}`);
         },
-        async commit() {},
-        release() {}
+        async commit() { },
+        release() { }
     }));
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');

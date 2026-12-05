@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const mysql = process.argv.includes('--mysql');
-const environment = { ...process.env };
+const environment = { NODE_ENV: process.env.NODE_ENV || 'test', ...process.env };
 
 function archivosDePrueba(directorio) {
     return fs.readdirSync(directorio, { withFileTypes: true }).flatMap(entrada => {

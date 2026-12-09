@@ -2,11 +2,11 @@
 
 **Estado:** completed
 
-Relacionada con `032-entrega-final-externos.md`: un global interno informativo
-se agrupa como un solo radicado en las bandejas administrativas, pero conserva
-las 24 asignaciones y el cierre independiente `Recibido → Enterado`. Un global
-externo no usa este cierre: tiene una respuesta institucional única y una
-entrega final separada.
+Relacionada con `032-entrega-final-externos.md`: cualquier global informativo,
+interno o externo, se agrupa como un solo radicado en las bandejas
+administrativas, pero conserva las asignaciones y el cierre independiente
+`Recibido → Enterado`. Un global que requiera respuesta tiene una respuesta
+institucional única y solo si es externo usa una entrega final separada.
 
 ## Objetivo
 

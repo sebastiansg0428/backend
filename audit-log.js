@@ -16,7 +16,9 @@ const EVENTOS_RADICADO = new Set([
     'entrega_anulada',
     'respuesta_interna_abierta',
     'entrega_acreditada',
-    'entrega_estado_restaurado'
+    'entrega_estado_restaurado',
+    'respuesta_publicada_portal',
+    'respuesta_retirada_portal'
 ]);
 
 function fechaUTC(fecha = new Date()) {

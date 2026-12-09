@@ -2,11 +2,20 @@ function esGlobal(radicado) {
     return Number(radicado?.destino_todas_dependencias) === 1;
 }
 
-function esGlobalExterno(radicado) {
+function esGlobalConRespuesta(radicado) {
     return esGlobal(radicado) &&
-        String(radicado?.tipo_comunicacion || '').trim().toLowerCase() === 'externa' &&
         Number(radicado?.requiere_respuesta) === 1 &&
         Number(radicado?.dependencia_responsable_id) > 0;
+}
+
+function esGlobalExterno(radicado) {
+    return esGlobalConRespuesta(radicado) &&
+        String(radicado?.tipo_comunicacion || '').trim().toLowerCase() === 'externa';
+}
+
+function esGlobalInternoConRespuesta(radicado) {
+    return esGlobalConRespuesta(radicado) &&
+        String(radicado?.tipo_comunicacion || '').trim().toLowerCase() === 'interna';
 }
 
 function esGlobalInformativo(radicado) {
@@ -28,7 +37,7 @@ function resumirAsignaciones(asignaciones = [], radicado = {}) {
     const en_tramite = contarEstado('en trámite');
     const pendientes = contarEstado('pendiente');
     const responsable = asignaciones.find(item => Number(item.dependencia_id) === Number(radicado.dependencia_responsable_id));
-    const esExterno = esGlobalExterno(radicado);
+    const requiereRespuesta = esGlobalConRespuesta(radicado);
     return {
         total_dependencias: total,
         enteradas,
@@ -38,12 +47,22 @@ function resumirAsignaciones(asignaciones = [], radicado = {}) {
         pendientes,
         progreso: `${enteradas} / ${total}`,
         respuesta_disponible: Boolean(radicado.respuesta_disponible || respondidas),
-        estado_global: esExterno
-            ? (radicado.estado === 'Entregado' ? 'Entregado' : (radicado.respuesta_disponible || respondidas ? 'Respondido' : 'Pendiente'))
+        estado_global: requiereRespuesta
+            ? (esGlobalExterno(radicado) && radicado.estado === 'Entregado'
+                ? 'Entregado'
+                : (radicado.respuesta_disponible || respondidas ? 'Respondido' : 'Pendiente'))
             : (total > 0 && enteradas === total ? 'Enterado' : 'Pendiente'),
         dependencia_responsable_id: radicado.dependencia_responsable_id || null,
         dependencia_responsable: responsable?.dependencia_nombre || radicado.dependencia_responsable || null
     };
 }
 
-module.exports = { esGlobal, esGlobalExterno, esGlobalInformativo, puedeVerContenidoGlobal, resumirAsignaciones };
+module.exports = {
+    esGlobal,
+    esGlobalConRespuesta,
+    esGlobalExterno,
+    esGlobalInternoConRespuesta,
+    esGlobalInformativo,
+    puedeVerContenidoGlobal,
+    resumirAsignaciones
+};

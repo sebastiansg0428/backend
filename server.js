@@ -24,9 +24,11 @@ const { crearRouterEntregas } = require('./entregas-respuesta');
 const { crearRouterInternas, registrarRecepcionInterna, internaIndividual } = require('./respuestas-internas');
 const {
     crearAccesoPortal, crearRouterPortalPublico, crearRouterPortalAdministracion,
-    crearRouterEntregasWebAdministracion
+    crearRouterEntregasWebAdministracion, crearRouterPublicacionPortal
 } = require('./portal-externo');
-const { esGlobalExterno, puedeVerContenidoGlobal, resumirAsignaciones } = require('./globales');
+const {
+    esGlobal, esGlobalConRespuesta, puedeVerContenidoGlobal, resumirAsignaciones
+} = require('./globales');
 const {
     router: authRouter, autenticar, permitirRoles, filtroDependencia, filtroLecturaRadicado,
     filtroGestionRadicado, autorizarRadicado, autorizarGestionRadicado
@@ -108,6 +110,7 @@ app.use('/api', authRouter);
 app.use('/api', autenticar);
 app.use('/api/public/portal', crearRouterPortalAdministracion({ pool, sesiones: sesionesPortal }));
 app.use('/api', crearRouterEntregasWebAdministracion({ pool }));
+app.use('/api', crearRouterPublicacionPortal({ pool }));
 app.use('/api', trasladosRouter);
 app.use('/api', crearRouterEntregas(uploadDir));
 app.use('/api', crearRouterInternas(uploadDir));
@@ -178,7 +181,7 @@ app.use('/uploads', autenticar, async (req, res, next) => {
                 [nombreArchivo, req.usuario.dependencia_id, nombreArchivo]
             );
             const documento = documentosOriginales[0];
-            if (documento && esGlobalExterno(documento)) {
+            if (documento && esGlobal(documento)) {
                 try {
                     await fs.promises.access(rutaFisica, fs.constants.R_OK);
                 } catch (error) {
@@ -557,17 +560,11 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
         const exigeRespuesta = requiereRespuesta(termino);
         let dependenciaResponsable = null;
         if (destinoTodasDependencias) {
-            const esExternoConRespuesta = tipoComunicacion === 'Externa' && exigeRespuesta;
-            const esInternoInformativo = tipoComunicacion === 'Interna' && !exigeRespuesta;
-            if (!esExternoConRespuesta && !esInternoInformativo) {
-                archivos.forEach(eliminarArchivoSubido);
-                return responderError(res, 422, 'Los globales internos deben ser informativos y los globales externos deben requerir respuesta según su término vigente.');
-            }
-            if (esExternoConRespuesta) {
+            if (exigeRespuesta) {
                 const idResponsable = Number(dependencia_responsable_id);
                 if (!Number.isSafeInteger(idResponsable) || idResponsable < 1) {
                     archivos.forEach(eliminarArchivoSubido);
-                    return responderError(res, 400, 'Selecciona una dependencia responsable para el global externo.');
+                    return responderError(res, 400, 'Selecciona una dependencia responsable para el global que requiere respuesta.');
                 }
                 const [responsables] = await consultaCatalogos.execute(
                     'SELECT id, nombre FROM dependencias WHERE id = ? AND activo = 1', [idResponsable]
@@ -1210,9 +1207,9 @@ app.patch(
                 return responderError(res, 404, 'Radicado no encontrado.');
             }
             const radicado = radicados[0];
-            if (!esGlobalExterno(radicado)) {
+            if (!esGlobalConRespuesta(radicado)) {
                 await connection.rollback();
-                return responderError(res, 409, 'Solo los globales externos con respuesta única tienen responsable corregible.');
+                return responderError(res, 409, 'Solo los globales con respuesta única tienen responsable corregible.');
             }
             if (radicado.tiene_respuesta) {
                 await connection.rollback();
@@ -1236,7 +1233,7 @@ app.patch(
                 valorNuevo: String(idResponsable),
                 dependenciaId: idResponsable,
                 dependenciaNombre: dependenciasResponsables[0].nombre,
-                motivo: 'Se corrigió la dependencia responsable del global externo antes de su respuesta.'
+                 motivo: 'Se corrigió la dependencia responsable del global antes de su respuesta.'
             });
             await connection.commit();
             return res.json({ success: true, dependencia_responsable_id: idResponsable, dependencia_responsable: dependenciasResponsables[0].nombre });
@@ -1433,11 +1430,11 @@ async function resolverConsultaRespuesta(req, res, next) {
         }
         let idAsignacion = null;
         let dependenciaResponsable = radicados[0].dependencia_destino;
-        const globalExterno = esGlobalExterno(radicados[0]);
+        const globalConRespuesta = esGlobalConRespuesta(radicados[0]);
         let contenidoVisible = true;
         if (radicados[0].destino_todas_dependencias) {
             let asignaciones;
-            if (globalExterno) {
+            if (globalConRespuesta) {
                 [asignaciones] = await pool.execute(
                     `SELECT rd.id, rd.dependencia_id, d.nombre
                      FROM radicado_dependencias rd
@@ -1489,7 +1486,7 @@ async function resolverConsultaRespuesta(req, res, next) {
 
 app.get('/api/radicados/:numero_radicado/respuesta/resumen', autorizarRadicado, resolverConsultaRespuesta, async (req, res) => {
     try {
-        const { idAsignacion, dependenciaResponsable } = res.locals.consultaRespuesta;
+        const { idAsignacion, dependenciaResponsable, contenidoVisible } = res.locals.consultaRespuesta;
         const [respuestas] = await pool.execute(
             `SELECT rr.id, rr.fecha_envio, u.nombre AS funcionario_nombre
              FROM respuestas_radicado rr
@@ -1498,9 +1495,15 @@ app.get('/api/radicados/:numero_radicado/respuesta/resumen', autorizarRadicado, 
                AND ((? IS NOT NULL AND rr.radicado_dependencia_id = ?) OR
                     (? IS NULL AND rr.radicado_dependencia_id IS NULL))
              ORDER BY rr.id DESC LIMIT 1`,
-            [req.params.numero_radicado, idAsignacion, idAsignacion, idAsignacion]
+             [req.params.numero_radicado, idAsignacion, idAsignacion, idAsignacion]
         );
         const respuesta = respuestas[0];
+        if (!contenidoVisible) {
+            return res.json({
+                success: true,
+                respuesta: respuesta ? { disponible: true } : null
+            });
+        }
         return res.json({ success: true, respuesta: respuesta ? {
             funcionario_nombre: respuesta.funcionario_nombre,
             dependencia_responsable: dependenciaResponsable,
@@ -1521,11 +1524,22 @@ app.get('/api/radicados/:numero_radicado/respuesta', autorizarRadicado, resolver
         const [respuestas] = await pool.execute(
             `SELECT rr.id, rr.numero_radicado, rr.contenido, rr.plantilla,
                     rr.fecha_envio, u.nombre AS funcionario_nombre,
-                    rd.dependencia_id AS seguimiento_dependencia_id
-             FROM respuestas_radicado rr
-             LEFT JOIN usuarios u ON u.id = rr.usuario_id
-             LEFT JOIN radicado_dependencias rd ON rd.id = rr.radicado_dependencia_id
-             WHERE rr.numero_radicado = ?
+                    rd.dependencia_id AS seguimiento_dependencia_id,
+                    pp.accion AS publicacion_portal_estado,
+                    pp.actor_id AS publicacion_portal_actor_id,
+                    pp.actor_nombre AS publicacion_portal_actor_nombre,
+                    pp.actor_rol AS publicacion_portal_actor_rol,
+                    pp.ocurrido_en_utc AS publicacion_portal_fecha_utc,
+                    (SELECT MIN(ew.fecha_acuse_utc) FROM entregas_web_ciudadano ew
+                     WHERE ew.respuesta_id=rr.id) AS portal_acuse_confirmado_en
+              FROM respuestas_radicado rr
+              LEFT JOIN usuarios u ON u.id = rr.usuario_id
+              LEFT JOIN radicado_dependencias rd ON rd.id = rr.radicado_dependencia_id
+              LEFT JOIN publicaciones_portal_respuesta pp ON pp.id=(
+                SELECT pp2.id FROM publicaciones_portal_respuesta pp2
+                WHERE pp2.respuesta_id=rr.id ORDER BY pp2.id DESC LIMIT 1
+              )
+              WHERE rr.numero_radicado = ?
                AND ((? IS NOT NULL AND rr.radicado_dependencia_id = ?) OR
                     (? IS NULL AND rr.radicado_dependencia_id IS NULL))
              LIMIT 1`,
@@ -1727,12 +1741,12 @@ app.post(
             let dependenciaEventoNombre = radicados[0].dependencia_destino ?? null;
             if (radicados[0].destino_todas_dependencias) {
                 let dependenciaObjetivo = req.usuario.dependencia_id;
-                const globalExterno = esGlobalExterno(radicados[0]);
-                if (globalExterno) {
+                const globalConRespuesta = esGlobalConRespuesta(radicados[0]);
+                if (globalConRespuesta) {
                     if (req.usuario.rol === 'funcionario' && Number(req.usuario.dependencia_id) !== Number(radicados[0].dependencia_responsable_id)) {
                         reversionIntentada = true;
                         await connection.rollback(); (req.files || []).forEach(eliminarArchivoSubido);
-                        return responderError(res, 403, 'Solo la dependencia responsable puede responder este global externo.');
+                        return responderError(res, 403, 'Solo la dependencia responsable puede responder este global.');
                     }
                     dependenciaObjetivo = Number(radicados[0].dependencia_responsable_id);
                     if (!Number.isSafeInteger(dependenciaObjetivo) || dependenciaObjetivo < 1) {
@@ -1807,12 +1821,12 @@ app.post(
             }
             if (!idAsignacion) await cancelarTrasladoPendiente(connection, req, numeroRadicado);
             const [existente] = await connection.execute(
-                radicados[0].destino_todas_dependencias && esGlobalExterno(radicados[0])
+                radicados[0].destino_todas_dependencias && esGlobalConRespuesta(radicados[0])
                     ? 'SELECT id FROM respuestas_radicado WHERE numero_radicado = ? LIMIT 1'
                     : idAsignacion
                     ? 'SELECT id FROM respuestas_radicado WHERE radicado_dependencia_id = ? LIMIT 1'
                     : 'SELECT id FROM respuestas_radicado WHERE numero_radicado = ? AND radicado_dependencia_id IS NULL LIMIT 1',
-                [radicados[0].destino_todas_dependencias && esGlobalExterno(radicados[0]) ? numeroRadicado : (idAsignacion || numeroRadicado)]
+                [radicados[0].destino_todas_dependencias && esGlobalConRespuesta(radicados[0]) ? numeroRadicado : (idAsignacion || numeroRadicado)]
             );
             if (existente.length) {
                 reversionIntentada = true;
@@ -1841,7 +1855,7 @@ app.post(
                      fecha_respuesta = COALESCE(fecha_respuesta, CURRENT_TIMESTAMP) WHERE id = ?`,
                     [idAsignacion]
                 );
-                if (radicados[0].destino_todas_dependencias && esGlobalExterno(radicados[0])) {
+                if (radicados[0].destino_todas_dependencias && esGlobalConRespuesta(radicados[0])) {
                     // El estado de cada asignación sigue siendo independiente,
                     // pero el radicado padre debe reflejar el flujo global para
                     // que Ventanilla/Administrador puedan consultar y entregar
@@ -2001,18 +2015,18 @@ app.put(
                 await connection.rollback();
                 return responderError(res, 409, 'No se puede volver a Recibido después de avanzar el estado del radicado.');
             }
-            const globalExternoNoResponsable = req.usuario.rol === 'funcionario' &&
-                esGlobalExterno(actuales[0]) &&
+            const globalConRespuestaNoResponsable = req.usuario.rol === 'funcionario' &&
+                esGlobalConRespuesta(actuales[0]) &&
                 Number(dependenciaAsignacionId) !== Number(actuales[0].dependencia_responsable_id);
-            if (estadoNuevo === 'Enterado' && requiereRespuesta(actuales[0]) && !globalExternoNoResponsable) {
+            if (estadoNuevo === 'Enterado' && requiereRespuesta(actuales[0]) && !globalConRespuestaNoResponsable) {
                 reversionIntentada = true;
                 await connection.rollback();
                 return responderError(res, 409, 'Este radicado requiere una respuesta institucional, no puede cerrarse como Enterado.');
             }
-            if (globalExternoNoResponsable && !['Recibido', 'Enterado'].includes(estadoNuevo)) {
+            if (globalConRespuestaNoResponsable && !['Recibido', 'Enterado'].includes(estadoNuevo)) {
                 reversionIntentada = true;
                 await connection.rollback();
-                return responderError(res, 409, 'Las dependencias no responsables de un global externo solo pueden permanecer en Recibido o pasar a Enterado al abrir el documento.');
+                return responderError(res, 409, 'Las dependencias no responsables de un global con respuesta solo pueden permanecer en Recibido o pasar a Enterado al abrir el documento.');
             }
             if (req.usuario.rol === 'funcionario' && !requiereRespuesta(actuales[0]) &&
                 !['Recibido', 'Enterado'].includes(estadoNuevo)) {

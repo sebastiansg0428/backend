@@ -90,7 +90,9 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
         form.append('remitente_nombre', 'Remitente');
         form.append('remitente_documento', '123');
         form.append('dependencia_destino_id', destino);
-        if (destino === 'todas' && tipoComunicacion === 'Externa') form.append('dependencia_responsable_id', '2');
+        if (destino === 'todas' && ['Interna', 'Externa'].includes(tipoComunicacion)) {
+            form.append('dependencia_responsable_id', '2');
+        }
         form.append('tipo_tramite_id', '1');
         if (tipoComunicacion !== null) form.append('tipo_comunicacion', tipoComunicacion);
         if (tipoComunicacion === 'Interna') form.append('dependencia_remitente_id', '2');
@@ -304,6 +306,28 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
         assert.equal(insertRadicado.valores[16], null);
         assert.equal(insertRadicado.valores[17], 1);
         assert.equal(insertRadicado.valores[18], 2);
+    });
+    await t.test('global interno con respuesta usa responsable y globales informativos no lo usan', async () => {
+        const interno = await subir('/api/radicados', [pdfClasico], 'archivos', 'Interna', 'todas');
+        assert.equal(interno.status, 200);
+        const registroInterno = escrituras.filter(({ sql }) => sql.includes('INSERT INTO radicados')).at(-1);
+        assert.equal(registroInterno.valores[18], 2);
+
+        const previo = { ...termino };
+        Object.assign(termino, { requiere_respuesta: 0, termino_legal_id: null, dias: null,
+            tipo_dias: null, fundamento_legal: null });
+        try {
+            for (const tipoComunicacion of ['Interna', 'Externa']) {
+                const informativo = await subir('/api/radicados', [pdfClasico], 'archivos',
+                    tipoComunicacion, 'todas', { dependencia_responsable_id: null });
+                assert.equal(informativo.status, 200);
+                const registro = escrituras.filter(({ sql }) => sql.includes('INSERT INTO radicados')).at(-1);
+                assert.equal(registro.valores[18], null);
+                assert.equal(registro.valores[22], 0);
+            }
+        } finally {
+            Object.assign(termino, previo);
+        }
     });
     await t.test('el campo singular archivo mantiene compatibilidad con radicacion', async () => {
         const respuesta = await subir('/api/radicados', [pdfClasico], 'archivo');

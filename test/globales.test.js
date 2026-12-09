@@ -1,13 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-    esGlobalExterno, esGlobalInformativo, puedeVerContenidoGlobal, resumirAsignaciones
+    esGlobalConRespuesta, esGlobalExterno, esGlobalInformativo,
+    puedeVerContenidoGlobal, resumirAsignaciones
 } = require('../globales');
 
 test('global externo identifica responsable y conserva global informativo separado', () => {
     assert.equal(esGlobalExterno({ destino_todas_dependencias: 1, tipo_comunicacion: 'Externa', requiere_respuesta: 1, dependencia_responsable_id: 4 }), true);
     assert.equal(esGlobalExterno({ destino_todas_dependencias: 1, tipo_comunicacion: 'Externa', requiere_respuesta: 1 }), false);
     assert.equal(esGlobalInformativo({ destino_todas_dependencias: 1, tipo_comunicacion: 'Interna', requiere_respuesta: 0 }), true);
+    assert.equal(esGlobalConRespuesta({
+        destino_todas_dependencias: 1, tipo_comunicacion: 'Interna',
+        requiere_respuesta: 1, dependencia_responsable_id: 4
+    }), true);
 });
 
 test('contenido global solo es visible para Ventanilla, Administrador y responsable', () => {
@@ -61,4 +66,20 @@ test('resumen externo separa respuesta, enteradas, recibidas y estados de gestio
         en_tramite: 1,
         pendientes: 1,
     });
+});
+
+test('resumen global interno con respuesta usa Respondido y no Entregado', () => {
+    const resumen = resumirAsignaciones(
+        [{ dependencia_id: 4, dependencia_nombre: 'Planeación', estado: 'Respondido' }],
+        {
+            destino_todas_dependencias: 1,
+            tipo_comunicacion: 'Interna',
+            requiere_respuesta: 1,
+            dependencia_responsable_id: 4,
+            respuesta_disponible: true,
+            estado: 'Respondido'
+        }
+    );
+    assert.equal(resumen.estado_global, 'Respondido');
+    assert.equal(resumen.respuesta_disponible, true);
 });

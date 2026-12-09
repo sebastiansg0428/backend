@@ -12,8 +12,9 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
     const mysql = require('mysql2/promise');
     const nombre = `ventanilla_traslados_${randomBytes(6).toString('hex')}`;
     assert.match(nombre, /^ventanilla_traslados_[a-f0-9]{12}$/);
-    const source = process.env.TRASLADOS_SCHEMA_DB || 'ventanilla_unica';
-    assert.ok(['ventanilla_unica', 'ventanilla_unica_test'].includes(source));
+    const source = process.env.TRASLADOS_SCHEMA_DB || process.env.TEST_SCHEMA_DB;
+    assert.equal(source, 'ventanilla_unica_test',
+        'Configura TEST_SCHEMA_DB=ventanilla_unica_test; no se permite consultar otra base fuente.');
     const admin = await mysql.createConnection({
         host: process.env.DB_HOST || 'localhost', user: process.env.DB_USER || 'root',
         password: process.env.DB_PASSWORD || '', dateStrings: true,

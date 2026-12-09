@@ -70,6 +70,7 @@ este orden, deteniendote si un paso falla:
 | 028 | Rol historico del actor; aplicada y verificada en desarrollo con respaldo restaurado y ensayo aislado |
 | 029 | Fecha real de envio/entrega; aplicada y verificada en desarrollo con respaldo restaurado y ensayo aislado |
 | 030 | `node migrations\030_estado_entregado.js --inspeccionar|--aplicar|--verificar`; agrega `Entregado` al dominio compatible de `radicados.estado` |
+| 031 | `node migrations\031_responsable_global_externo.js --inspeccionar|--aplicar|--verificar` |
 
 Las migraciones SQL no son todas idempotentes y los cambios DDL pueden quedar
 confirmados aunque un paso posterior falle: no vuelvas a importar toda la
@@ -78,6 +79,27 @@ continuar. Los pasos 002 y 009 deben ejecutarse en su posicion, no al final:
 009 comprueba las referencias existentes antes de que 018 agregue seguimientos.
 La secuencia conserva los catalogos y terminos actuales del proyecto; antes del
 uso institucional revisa los plazos especiales con el responsable juridico.
+
+### Verificación aislada de las rutas de migración del portal
+
+El ejecutor dedicado crea dos bases temporales aleatorias, sin copiar estructura
+ni datos de una base fuente, y comprueba ambas rutas:
+
+- instalación limpia: 000–031–035; omite 032–034;
+- esquema legado: 000–034–035; 035 debe informar `sin_cambios`.
+
+El ejecutor elimina únicamente las bases que creó y solo después de completar y
+verificar correctamente las dos rutas. Si falla cualquier paso, conserva y
+reporta todas las temporales para inspección:
+
+```powershell
+npm run test:migraciones:portal:aislado
+```
+
+El comando requiere autorización para crear y eliminar esquemas temporales. Los
+cambios DDL pueden quedar parciales si un paso falla. La colación de 032 requiere
+una versión de MariaDB/MySQL que soporte `utf8mb4_uca1400_ai_ci`. Esta
+verificación no usa una base fuente.
 
 Para una **base existente**, respalda estructura, datos y adjuntos, identifica
 las migraciones ya aplicadas y ejecuta solo las pendientes en orden. **No

@@ -2,7 +2,7 @@ const { filtroDependencia } = require('./auth');
 const { agregarDias, obtenerFechaLocal } = require('./semaforo');
 const { revertirTrasError } = require('./transacciones');
 const { presentarRadicadoEnFecha } = require('./presentacion-radicado');
-const { esGlobalExterno, resumirAsignaciones } = require('./globales');
+const { esGlobalConRespuesta, resumirAsignaciones } = require('./globales');
 
 const FROM = `FROM radicados AS r
     LEFT JOIN radicado_dependencias rd
@@ -56,7 +56,7 @@ const EXCLUIR_GLOBAL_ENTERADO_NO_RESPONSABLE = `NOT (
 
 function esAsignacionGlobalEnteradaNoResponsable(row) {
     return Boolean(row.destino_todas_dependencias && row.radicado_dependencia_id) &&
-        esGlobalExterno(row) &&
+        esGlobalConRespuesta(row) &&
         Number(row.seguimiento_dependencia_id ?? row.dependencia_id) !== Number(row.dependencia_responsable_id) &&
         String(row.seguimiento_estado || '').trim().toLowerCase() === 'enterado';
 }
@@ -125,7 +125,7 @@ function agruparRadicados(rows) {
 }
 
 function presentarSemaforoAgrupado(row, presentar) {
-    if (!esGlobalExterno(row) || Number(row.respuesta_disponible) !== 1) {
+    if (!esGlobalConRespuesta(row) || Number(row.respuesta_disponible) !== 1) {
         return presentar(row).semaforo;
     }
 

@@ -10,7 +10,7 @@ separada y no como estado.
 | FEAT-029-REPARACION | [Reparación segura del estado parcial](029-reparacion-estado-parcial.md) | completed | — | MySQL, CLI |
 | FEAT-ENTREGA | [Registro de entrega](registro-entrega.md) | completed | baseline | MySQL, API, frontend |
 | FEAT-CONSULTA | [Consulta de radicados](contrato-consulta-radicados.md) | completed | baseline | API, frontend |
-| FEAT-ENTREGA-FINAL-EXTERNA | [Entrega final de radicados externos](032-entrega-final-externos.md) | completed | — | API, frontend |
+| FEAT-ENTREGA-FINAL-EXTERNA | [Entrega final de radicados externos](032-entrega-final-externos.md) | implementing | — | API, frontend |
 | FEAT-FORMULARIO-INTELIGENTE-ENTREGA | [Formulario inteligente de envío y entrega](033-formulario-inteligente-entrega.md) | completed | — | API, frontend |
 | BUG-CONSULTA-COLLATIONS-ESTADO | [Compatibilidad de colaciones en consulta](034-consulta-colaciones-estado.md) | completed | — | MySQL, API |
 | 036 | [Optimización de alertas en bandeja](036-optimizacion-alertas-bandeja.md) | completed | — | MySQL, API |
@@ -20,7 +20,9 @@ separada y no como estado.
 | 079 | [Lectura de documentos para el origen interno](079-lectura-documentos-origen-interno.md) | completed | — | API, frontend |
 | 080 | [Notificación de respuesta interna por radicado](080-notificacion-respuesta-por-radicado.md) | completed | — | API, frontend |
 | 090 | [Sincronización de entrega interna en bandejas](090-sincronizacion-entrega-interna.md) | completed | — | API, frontend |
-| FEAT-092 | [Portal externo para ciudadano o entidad externa](092-portal-externo-ciudadano.md) | completed | — | MySQL, API, frontend |
+| ARC-TRD-GESTION-DOCUMENTAL | [Propuesta arquitectónica futura: integración TRD y gestión documental](propuesta-arquitectonica-trd-gestion-documental.md) | proposed | — | Arquitectura, backend, frontend |
+| FEAT-092 | [Portal externo para ciudadano o entidad externa](092-portal-externo-ciudadano.md) | implementing | — | MySQL, API, frontend |
+| OPS-094 | [Verificación aislada de los esquemas del portal externo](094-migraciones-portal-aislado.md) | implementing | — | MySQL, CLI |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

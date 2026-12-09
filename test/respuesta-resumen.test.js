@@ -96,6 +96,19 @@ test('resumen identifica respuesta real y destino sin exponer contenido ni ampli
     assert.equal((await pedir('GLOBAL', 83)).status, 200);
     assert.equal((await pedir('GLOBAL', 83, '?radicado_dependencia_id=301')).status, 200);
     assert.equal((await pedir('GLOBAL', 83, '?radicado_dependencia_id=302')).status, 404);
+    const globalOriginal = radicados.GLOBAL;
+    radicados.GLOBAL = {
+        ...globalOriginal,
+        tipo_comunicacion: 'Externa',
+        requiere_respuesta: 1,
+        dependencia_responsable_id: 8
+    };
+    const resumenFuncionarioAjeno = await pedir('GLOBAL', 83);
+    assert.deepEqual(await resumenFuncionarioAjeno.json(), {
+        success: true,
+        respuesta: { disponible: true }
+    });
+    radicados.GLOBAL = globalOriginal;
     asignacionFuncionario = null;
     assert.equal((await pedir('GLOBAL', 83)).status, 404);
     asignacionFuncionario = 301;

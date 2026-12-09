@@ -184,6 +184,8 @@ function invalidarSesiones(sesiones, numeroRadicado) {
 function presentarEstadoPublico(datos) {
     const respuestaEmitida = Boolean(datos.respuesta_id);
     const entregado = String(datos.estado) === 'Entregado';
+    const requiereRespuesta = datos.requiere_respuesta !== 0 &&
+        datos.requiere_respuesta !== false;
     const hitos = [
         {
             codigo: 'radicado_recibido',
@@ -198,28 +200,33 @@ function presentarEstadoPublico(datos) {
             dependencia: datos.dependencia_destino,
             fecha: datos.fecha_hora_recepcion,
         },
-        {
+        ...(requiereRespuesta ? [{
             codigo: 'respuesta_emitida',
             titulo: 'Respuesta emitida',
             estado: respuestaEmitida ? 'completado' : 'pendiente',
             fecha: datos.fecha_envio || null,
-        },
-        {
+        }, {
             codigo: 'entregado',
             titulo: 'Entregado',
             estado: entregado ? 'completado' : 'pendiente',
             fecha: entregado ? (datos.fecha_entrega || datos.fecha_envio || null) : null,
-        },
+        }] : []),
     ];
     return {
         numero_radicado: datos.numero_radicado,
         estado: entregado ? 'Entregado' : String(datos.estado),
-        respuesta_disponible: respuestaEmitida,
-        documentos_disponibles: respuestaEmitida ? Number(datos.documentos_disponibles || 0) : 0,
-        documentos: respuestaEmitida
+        requiere_respuesta: requiereRespuesta,
+        respuesta_disponible: requiereRespuesta && respuestaEmitida,
+        respuesta_pendiente_publicacion: requiereRespuesta
+            ? Boolean(datos.respuesta_pendiente_publicacion)
+            : false,
+        documentos_disponibles: requiereRespuesta && respuestaEmitida
+            ? Number(datos.documentos_disponibles || 0) : 0,
+        documentos: requiereRespuesta && respuestaEmitida
             ? (Array.isArray(datos.documentos) ? datos.documentos.map(documento => ({
                 id: Number(documento.id),
                 nombre_archivo: documento.nombre_archivo,
+                descargado: Boolean(documento.descargado),
             })) : [])
             : [],
         hitos,
@@ -243,28 +250,21 @@ function presentarAcusePublico(datos) {
     };
 }
 
-function presentarAcuseAdministrativo(datos) {
-    return {
-        ...presentarAcusePublico(datos),
-        creado_en_utc: datos.creado_en_utc,
-        anulado_en_utc: datos.anulado_en_utc,
-        anulador_id: datos.anulador_id === null ? null : Number(datos.anulador_id),
-        anulador_nombre: datos.anulador_nombre,
-        motivo_anulacion: datos.motivo_anulacion,
-    };
-}
-
 async function obtenerRespuestaExternaBloqueada(connection, numeroRadicado) {
     const numero = normalizarRadicado(numeroRadicado);
     if (!numero) throw fallo(400, 'Numero de radicado invalido.');
     const [radicados] = await connection.execute(
         `SELECT numero_radicado,tipo_comunicacion,estado,destino_todas_dependencias,
+                requiere_respuesta,
                 dependencia_responsable_id
          FROM radicados WHERE numero_radicado=? FOR UPDATE`, [numero]);
     if (!radicados.length) throw fallo(404, 'Radicado no encontrado.');
     const radicado = radicados[0];
     if (String(radicado.tipo_comunicacion).trim().toLowerCase() !== 'externa') {
         throw fallo(409, 'El portal ciudadano solo aplica a radicados externos.');
+    }
+    if (Number(radicado.requiere_respuesta) !== 1) {
+        throw fallo(409, 'Este radicado es informativo y no tiene respuesta ni acuse digital.');
     }
     let respuesta;
     if (Number(radicado.destino_todas_dependencias) === 1) {
@@ -285,6 +285,12 @@ async function obtenerRespuestaExternaBloqueada(connection, numeroRadicado) {
         respuesta = individuales[0];
     }
     if (!respuesta) throw fallo(409, 'El radicado todavía no tiene una respuesta institucional disponible.');
+    const [publicaciones] = await connection.execute(
+        `SELECT accion FROM publicaciones_portal_respuesta
+         WHERE respuesta_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE`, [respuesta.id]);
+    if (publicaciones[0]?.accion !== 'publicada') {
+        throw fallo(409, 'La respuesta todavía no está publicada oficialmente en el portal.');
+    }
     return { numero, radicado, respuesta };
 }
 
@@ -319,8 +325,16 @@ async function registrarAcuseWeb(connection, numeroRadicado, { clave, actorTipo 
             existente.actor_tipo !== actorTipo) {
             throw fallo(409, 'Idempotency-Key ya fue usada con otros datos.');
         }
-        return { replayed: true, acuse: presentarAcusePublico(existente) };
+        return {
+            replayed: true,
+            acuse: presentarAcusePublico(existente),
+            estado: await consultarEstado(connection, contexto.numero),
+        };
     }
+    const [descargas] = await connection.execute(
+        `SELECT id FROM eventos_portal_respuesta
+         WHERE respuesta_id=? AND tipo='descarga' LIMIT 1 FOR UPDATE`, [contexto.respuesta.id]);
+    if (!descargas.length) throw fallo(409, 'Descarga al menos un PDF de la respuesta publicada antes de confirmar la recepción.');
     if (String(contexto.radicado.estado).trim() !== 'Respondido') {
         throw fallo(409, 'El radicado ya tiene una entrega final vigente o no permite acuse web.');
     }
@@ -348,52 +362,24 @@ async function registrarAcuseWeb(connection, numeroRadicado, { clave, actorTipo 
     const [filas] = await connection.execute(
         `SELECT ${COLUMNAS_ACUSE} FROM entregas_web_ciudadano WHERE id=?`, [insertado.insertId]
     );
-    return { replayed: false, acuse: presentarAcusePublico(filas[0]) };
+    return {
+        replayed: false,
+        acuse: presentarAcusePublico(filas[0]),
+        estado: await consultarEstado(connection, contexto.numero),
+    };
 }
 
-async function anularAcuseWeb(connection, req, numeroRadicado, entregaId, motivo) {
-    const contexto = await obtenerRespuestaExternaBloqueada(connection, numeroRadicado);
-    const [filas] = await connection.execute(
-        `SELECT ${COLUMNAS_ACUSE} FROM entregas_web_ciudadano
-         WHERE id=? AND numero_radicado=? AND respuesta_id=? FOR UPDATE`,
-        [entregaId, contexto.numero, contexto.respuesta.id]
-    );
-    if (!filas.length) throw fallo(404, 'Entrega web no encontrada.');
-    const entrega = filas[0];
-    if (entrega.anulado_en_utc) {
-        if (entrega.motivo_anulacion !== motivo) throw fallo(409, 'Registro ya anulado con otro motivo.');
-    } else {
-        await connection.execute(
-            `UPDATE entregas_web_ciudadano SET anulado_en_utc=UTC_TIMESTAMP(6),
-             anulador_id=?,anulador_nombre=?,motivo_anulacion=? WHERE id=?`,
-            [req.usuario.id, req.usuario.nombre, motivo, entregaId]
-        );
-        await registrarEventoRadicado(connection, req, {
-            numeroRadicado: contexto.numero, tipo: 'entrega_anulada',
-            motivo: `Anulacion del acuse web #${entregaId}.`, valorNuevo: 'anulada'
-        });
-    }
-    const fisicaVigente = await existeEntregaFisicaVigente(connection, contexto.respuesta.id);
-    const webVigente = await existeEntregaWebVigente(connection, contexto.respuesta.id);
-    const estadoNuevo = fisicaVigente || webVigente ? 'Entregado' : 'Respondido';
-    if (String(contexto.radicado.estado).trim() !== estadoNuevo) {
-        await connection.execute('UPDATE radicados SET estado=? WHERE numero_radicado=?', [estadoNuevo, contexto.numero]);
-        await registrarEventoRadicado(connection, req, {
-            numeroRadicado: contexto.numero, tipo: 'entrega_estado_restaurado',
-            valorAnterior: contexto.radicado.estado, valorNuevo: estadoNuevo,
-            motivo: `Estado actualizado tras anular el acuse web #${entregaId}.`
-        });
-    }
-    const [actualizada] = await connection.execute(
-        `SELECT ${COLUMNAS_ACUSE} FROM entregas_web_ciudadano WHERE id=?`, [entregaId]
-    );
-    return { estado: estadoNuevo, entrega: presentarAcuseAdministrativo(actualizada[0]) };
+async function anularAcuseWeb() {
+    throw fallo(409, 'Un acuse confirmado por el ciudadano no se puede alterar ni anular.');
 }
 
 async function consultarEstado(pool, numeroRadicado) {
     const [rows] = await pool.execute(
         `SELECT r.numero_radicado,r.tipo_comunicacion,r.estado,r.fecha_hora_recepcion,
-                r.dependencia_destino,rr.id AS respuesta_id,rr.fecha_envio,
+                 r.dependencia_destino,r.requiere_respuesta,
+                CASE WHEN ultima_publicacion.accion='publicada' THEN rr.id ELSE NULL END AS respuesta_id,
+                CASE WHEN ultima_publicacion.accion='publicada' THEN rr.fecha_envio ELSE NULL END AS fecha_envio,
+                (rr.id IS NOT NULL AND COALESCE(ultima_publicacion.accion,'')<>'publicada') AS respuesta_pendiente_publicacion,
                 (SELECT COUNT(*) FROM documentos_respuesta dr WHERE dr.respuesta_id=rr.id) AS documentos_disponibles,
                 (SELECT MAX(er.fecha_actuacion_utc)
                  FROM registros_entrega_respuesta er
@@ -403,15 +389,20 @@ async function consultarEstado(pool, numeroRadicado) {
                  FROM entregas_web_ciudadano ew
                  WHERE ew.respuesta_id=rr.id AND ew.anulado_en_utc IS NULL) AS fecha_entrega_web
          FROM radicados r
-         LEFT JOIN respuestas_radicado rr
+          LEFT JOIN respuestas_radicado rr
            ON rr.numero_radicado=r.numero_radicado
           AND (rr.radicado_dependencia_id IS NULL OR
                (r.destino_todas_dependencias=1 AND EXISTS (
                     SELECT 1 FROM radicado_dependencias rd
-                    WHERE rd.id=rr.radicado_dependencia_id
-                      AND rd.dependencia_id=r.dependencia_responsable_id
-               )))
-         WHERE r.numero_radicado=?
+                     WHERE rd.id=rr.radicado_dependencia_id
+                       AND rd.dependencia_id=r.dependencia_responsable_id
+                )))
+          LEFT JOIN publicaciones_portal_respuesta ultima_publicacion
+            ON ultima_publicacion.id=(
+                SELECT pp.id FROM publicaciones_portal_respuesta pp
+                WHERE pp.respuesta_id=rr.id ORDER BY pp.id DESC LIMIT 1
+            )
+          WHERE r.numero_radicado=?
            AND LOWER(TRIM(r.tipo_comunicacion))='externa'
          LIMIT 1`, [numeroRadicado]
     );
@@ -419,7 +410,9 @@ async function consultarEstado(pool, numeroRadicado) {
     const fila = rows[0];
     const documentos = fila.respuesta_id
         ? (await pool.execute(
-            `SELECT dr.id,dr.nombre_archivo
+            `SELECT dr.id,dr.nombre_archivo,
+                    EXISTS(SELECT 1 FROM eventos_portal_respuesta ep
+                           WHERE ep.documento_id=dr.id AND ep.tipo='descarga') AS descargado
              FROM documentos_respuesta dr
              JOIN respuestas_radicado rr ON rr.id=dr.respuesta_id
              JOIN radicados r ON r.numero_radicado=rr.numero_radicado
@@ -433,6 +426,7 @@ async function consultarEstado(pool, numeroRadicado) {
         : [];
     fila.fecha_entrega = fila.fecha_entrega_fisica || fila.fecha_entrega_web || null;
     fila.documentos = documentos;
+    fila.respuesta_pendiente_publicacion = Boolean(fila.respuesta_pendiente_publicacion);
     return presentarEstadoPublico(fila);
 }
 
@@ -449,16 +443,20 @@ async function obtenerAcceso(pool, numeroRadicado) {
     return rows[0] || null;
 }
 
-function tokenPortal(sesiones, numeroRadicado, ahora) {
+function tokenPortal(sesiones, numeroRadicado, version, ahora) {
     limpiarSesiones(sesiones, ahora);
     const token = crypto.randomBytes(32).toString('hex');
     const hash = crypto.createHash('sha256').update(token).digest('hex');
-    sesiones.set(hash, { numeroRadicado, expira: ahora + DURACION_TOKEN_MS });
+    sesiones.set(hash, {
+        numeroRadicado,
+        version: Number(version),
+        expira: ahora + DURACION_TOKEN_MS,
+    });
     return { token, expira: ahora + DURACION_TOKEN_MS };
 }
 
-function exigirToken(sesiones, clock) {
-    return (req, res, next) => {
+function exigirToken(sesiones, clock, obtenerAccesoActual) {
+    return async (req, res, next) => {
         const coincidencia = /^Bearer ([a-f0-9]{64})$/i.exec(req.get('authorization') || '');
         const ahora = clock();
         limpiarSesiones(sesiones, ahora);
@@ -469,6 +467,16 @@ function exigirToken(sesiones, clock) {
         if (!sesion || sesion.expira <= ahora) {
             if (hash) sesiones.delete(hash);
             return res.status(401).json({ success: false, message: 'La sesion publica falta, es invalida o expiro.' });
+        }
+        try {
+            const acceso = await obtenerAccesoActual(sesion.numeroRadicado);
+            if (!acceso || Number(acceso.activo) !== 1 ||
+                Number(acceso.version) !== Number(sesion.version)) {
+                sesiones.delete(hash);
+                return res.status(401).json({ success: false, message: 'La sesion publica ya no esta activa.' });
+            }
+        } catch (error) {
+            return next(error);
         }
         req.portal = { ...sesion, hash };
         return next();
@@ -484,7 +492,8 @@ function crearRouterPortalPublico({
 } = {}) {
     if (!uploadDir) throw new TypeError('uploadDir es obligatorio.');
     const router = express.Router();
-    const autenticarPortal = exigirToken(sesiones, clock);
+    const autenticarPortal = exigirToken(sesiones, clock, numeroRadicado =>
+        obtenerAcceso(pool, numeroRadicado));
 
     router.post('/acceso', async (req, res, next) => {
         try {
@@ -508,7 +517,15 @@ function crearRouterPortalPublico({
                 return res.status(401).json({ success: false, message: 'Radicado o PIN no validos.' });
             }
             const estado = await consultarEstado(pool, numero);
-            const sesion = tokenPortal(sesiones, numero, clock());
+            await pool.execute(
+                `INSERT INTO eventos_portal_respuesta(numero_radicado,tipo,ocurrido_en_utc)
+                 VALUES (?,'acceso',UTC_TIMESTAMP(6))`, [numero]);
+            const accesoVigente = await obtenerAcceso(pool, numero);
+            if (!accesoVigente || Number(accesoVigente.activo) !== 1 ||
+                Number(accesoVigente.version) !== Number(acceso.version)) {
+                throw fallo(401, 'El acceso publico cambio; vuelve a ingresar el PIN.');
+            }
+            const sesion = tokenPortal(sesiones, numero, accesoVigente.version, clock());
             return res.json({ success: true, token: sesion.token, token_type: 'Bearer',
                 expires_in: DURACION_TOKEN_MS / 1000,
                 expira_en: new Date(sesion.expira).toISOString(), estado });
@@ -535,7 +552,7 @@ function crearRouterPortalPublico({
             await connection.commit();
             return res.status(resultado.replayed ? 200 : 201).json({
                 success: true, replayed: resultado.replayed, acuse: resultado.acuse,
-                estado: await consultarEstado(pool, req.portal.numeroRadicado)
+                estado: resultado.estado
             });
         } catch (error) {
             if (connection) {
@@ -562,11 +579,17 @@ function crearRouterPortalPublico({
                              WHERE rd.id=rr.radicado_dependencia_id
                                AND rd.dependencia_id=r.dependencia_responsable_id
                         )))
-                   AND LOWER(TRIM(r.tipo_comunicacion))='externa'`,
-                [Number(req.params.documento), req.portal.numeroRadicado]
+                     AND LOWER(TRIM(r.tipo_comunicacion))='externa'
+                     AND r.requiere_respuesta=1`,
+                 [Number(req.params.documento), req.portal.numeroRadicado]
             );
             if (!documentos.length || !PDF_REGEX.test(documentos[0].ruta_archivo) ||
                 documentos[0].tipo_mime !== 'application/pdf') throw fallo(404, 'PDF de respuesta no disponible.');
+            const [publicaciones] = await pool.execute(
+                `SELECT pp.accion FROM publicaciones_portal_respuesta pp
+                 WHERE pp.respuesta_id=(SELECT respuesta_id FROM documentos_respuesta WHERE id=?)
+                 ORDER BY pp.id DESC LIMIT 1`, [Number(req.params.documento)]);
+            if (publicaciones[0]?.accion !== 'publicada') throw fallo(404, 'PDF de respuesta no disponible.');
             const ruta = path.resolve(uploadDir, documentos[0].ruta_archivo);
             const relativa = path.relative(path.resolve(uploadDir), ruta);
             if (relativa.startsWith('..') || path.isAbsolute(relativa)) throw fallo(404, 'PDF de respuesta no disponible.');
@@ -582,9 +605,17 @@ function crearRouterPortalPublico({
                 'Cache-Control': 'no-store',
                 'Content-Security-Policy': "default-src 'none'",
             });
-            return res.sendFile(ruta, error => {
-                if (error && !res.headersSent) next(error.code === 'ENOENT' ? fallo(404, 'PDF de respuesta no disponible.') : error);
+            const contenido = await fs.readFile(ruta).catch(error => {
+                if (error.code === 'ENOENT') throw fallo(404, 'PDF de respuesta no disponible.');
+                throw error;
             });
+            await pool.execute(
+                `INSERT IGNORE INTO eventos_portal_respuesta
+                    (numero_radicado,respuesta_id,documento_id,tipo,ocurrido_en_utc)
+                 SELECT ?,dr.respuesta_id,dr.id,'descarga',UTC_TIMESTAMP(6)
+                 FROM documentos_respuesta dr WHERE dr.id=?`,
+                [req.portal.numeroRadicado, Number(req.params.documento)]);
+            return res.send(contenido);
         } catch (error) { return next(error); }
     });
 
@@ -600,7 +631,7 @@ function crearRouterPortalPublico({
 function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones = new Map() } = {}) {
     const router = express.Router();
     const autorizarGestionConPool = crearMiddlewareAutorizarGestionRadicado(pool);
-    router.get('/reimpresion/:numero_radicado', permitirRoles('administrador', 'ventanilla'), autorizarGestionConPool, async (req, res, next) => {
+    router.get('/reimpresion/:numero_radicado', permitirRoles('administrador', 'ventanilla', 'funcionario'), autorizarGestionConPool, async (req, res, next) => {
         try {
             const numero = normalizarRadicado(req.params.numero_radicado);
             if (!numero) throw fallo(400, 'Numero de radicado invalido.');
@@ -651,33 +682,112 @@ function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones =
 
 function crearRouterEntregasWebAdministracion({ pool = poolPredeterminado } = {}) {
     const router = express.Router();
-    router.post('/radicados/:numero_radicado/entregas-web/:id/anulacion', permitirRoles('ventanilla', 'administrador'), async (req, res, next) => {
-        let connection;
-        try {
-            if (!req.body || Object.keys(req.body).some(campo => campo !== 'motivo')) {
-                throw fallo(400, 'Campos de anulacion no permitidos.');
+    router.post('/radicados/:numero_radicado/entregas-web/:id/anulacion',
+        permitirRoles('ventanilla', 'administrador'),
+        async (req, res, next) => {
+            try {
+                await anularAcuseWeb();
+            } catch (error) {
+                return next(error);
             }
-            const motivo = typeof req.body.motivo === 'string' ? req.body.motivo.trim() : '';
-            if (motivo.length < 10 || motivo.length > 2000) throw fallo(400, 'Motivo de anulacion: longitud requerida de 10 a 2000 caracteres.');
-            const entregaId = Number(req.params.id);
-            if (!Number.isSafeInteger(entregaId) || entregaId < 1) throw fallo(400, 'Entrega invalida.');
-            connection = await pool.getConnection();
-            await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-            await connection.beginTransaction();
-            const resultado = await anularAcuseWeb(connection, req, req.params.numero_radicado, entregaId, motivo);
-            await connection.commit();
-            return res.json({ success: true, estado: resultado.estado, entrega: resultado.entrega });
-        } catch (error) {
-            if (connection) {
-                try { await connection.rollback(); } catch { /* conserva el error original */ }
-            }
-            return next(error);
-        } finally { if (connection) connection.release(); }
-    });
+        });
     router.use((error, req, res, next) => {
         if (res.headersSent) return next(error);
         return res.status(error.status || 500).json({ success: false,
             message: error.status ? error.message : 'No se pudo anular el acuse web.' });
+    });
+    return router;
+}
+
+function crearRouterPublicacionPortal({ pool = poolPredeterminado } = {}) {
+    const router = express.Router();
+    const autorizarGestion = crearMiddlewareAutorizarGestionRadicado(pool);
+    router.post('/radicados/:numero_radicado/respuesta/publicacion',
+        permitirRoles('administrador', 'ventanilla'), autorizarGestion, async (req, res, next) => {
+            let connection;
+            try {
+                if (!req.body || Object.keys(req.body).some(campo => !['respuesta_id', 'accion'].includes(campo)) ||
+                    !Number.isSafeInteger(req.body.respuesta_id) || req.body.respuesta_id < 1 ||
+                    !['publicar', 'retirar'].includes(req.body.accion)) {
+                    throw fallo(400, 'Indica una respuesta y una accion de publicacion validas.');
+                }
+                const respuestaId = req.body.respuesta_id;
+                connection = await pool.getConnection();
+                await connection.beginTransaction();
+                const [radicados] = await connection.execute(
+                    `SELECT numero_radicado,tipo_comunicacion,estado,destino_todas_dependencias,
+                            requiere_respuesta,
+                            dependencia_responsable_id
+                     FROM radicados
+                     WHERE numero_radicado=? FOR UPDATE`, [req.params.numero_radicado]);
+                if (!radicados.length) throw fallo(404, 'Radicado no encontrado.');
+                if (String(radicados[0].tipo_comunicacion).trim().toLowerCase() !== 'externa') {
+                    throw fallo(409, 'El portal ciudadano solo aplica a radicados externos.');
+                }
+                if (Number(radicados[0].requiere_respuesta) !== 1) {
+                    throw fallo(409, 'Este radicado es informativo y no tiene respuesta para publicar.');
+                }
+                const [respuestas] = await connection.execute(
+                    `SELECT rr.id,rr.numero_radicado FROM respuestas_radicado rr
+                     LEFT JOIN radicado_dependencias rd ON rd.id=rr.radicado_dependencia_id
+                     WHERE rr.id=? AND rr.numero_radicado=? AND
+                       ((?=0 AND rr.radicado_dependencia_id IS NULL) OR
+                        (?=1 AND rd.dependencia_id=?))
+                     FOR UPDATE`,
+                    [respuestaId, radicados[0].numero_radicado,
+                        Number(radicados[0].destino_todas_dependencias) === 1 ? 1 : 0,
+                        Number(radicados[0].destino_todas_dependencias) === 1 ? 1 : 0,
+                        radicados[0].dependencia_responsable_id]);
+                if (!respuestas.length) throw fallo(404, 'Respuesta no encontrada para este radicado.');
+                const [ultimas] = await connection.execute(
+                    `SELECT id,accion FROM publicaciones_portal_respuesta
+                     WHERE respuesta_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE`, [respuestaId]);
+                const actual = ultimas[0]?.accion === 'publicada';
+                const publicar = req.body.accion === 'publicar';
+                if (publicar === actual) {
+                    await connection.commit();
+                    return res.json({ success: true, estado: actual ? 'publicada' : 'retirada', repetida: true });
+                }
+                if (!publicar) {
+                    const [acuses] = await connection.execute(
+                        `SELECT id FROM entregas_web_ciudadano
+                         WHERE respuesta_id=? LIMIT 1 FOR UPDATE`, [respuestaId]);
+                    if (acuses.length) throw fallo(409, 'No se puede retirar una respuesta después de que el ciudadano confirmó el acuse.');
+                }
+                const accion = publicar ? 'publicada' : 'retirada';
+                await connection.execute(
+                    `INSERT INTO publicaciones_portal_respuesta
+                        (respuesta_id,numero_radicado,accion,actor_id,actor_nombre,actor_rol,ocurrido_en_utc)
+                     VALUES (?,?,?,?,?,?,UTC_TIMESTAMP(6))`,
+                    [respuestaId, radicados[0].numero_radicado, accion, req.usuario.id,
+                        req.usuario.nombre, req.usuario.rol]);
+                await registrarEventoRadicado(connection, req, {
+                    numeroRadicado: radicados[0].numero_radicado,
+                    tipo: publicar ? 'respuesta_publicada_portal' : 'respuesta_retirada_portal',
+                    valorNuevo: accion,
+                    motivo: publicar
+                        ? `Respuesta ${respuestaId} publicada en el portal ciudadano.`
+                        : `Publicacion de la respuesta ${respuestaId} retirada del portal ciudadano.`
+                });
+                const [publicacion] = await connection.execute(
+                    `SELECT actor_id,actor_nombre,actor_rol,ocurrido_en_utc
+                     FROM publicaciones_portal_respuesta
+                     WHERE respuesta_id=? ORDER BY id DESC LIMIT 1`, [respuestaId]);
+                await connection.commit();
+                return res.json({ success: true, estado: accion, respuesta_id: respuestaId,
+                    publicacion: publicacion[0] || null });
+            } catch (error) {
+                if (connection) {
+                    try { await connection.rollback(); } catch { /* conserva el error original */ }
+                }
+                return next(error);
+            } finally { if (connection) connection.release(); }
+        });
+    router.use((error, req, res, next) => {
+        if (res.headersSent) return next(error);
+        return res.status(error.status || 500).json({
+            success: false, message: error.status ? error.message : 'No se pudo actualizar la publicacion del portal.'
+        });
     });
     return router;
 }
@@ -689,6 +799,7 @@ module.exports = {
     crearRouterPortalPublico,
     crearRouterPortalAdministracion,
     crearRouterEntregasWebAdministracion,
+    crearRouterPublicacionPortal,
     invalidarSesiones,
     normalizarRadicado,
     presentarEstadoPublico,

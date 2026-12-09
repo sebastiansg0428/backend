@@ -14,6 +14,14 @@ function archivosDePrueba(directorio) {
 }
 
 if (mysql) {
+    const esquemaPruebas = environment.TEST_SCHEMA_DB || environment.TRASLADOS_SCHEMA_DB || 'ventanilla_unica_test';
+    if (esquemaPruebas !== 'ventanilla_unica_test') {
+        console.error('Las pruebas MySQL solo pueden clonar estructura desde ventanilla_unica_test.');
+        process.exitCode = 1;
+        process.exit();
+    }
+    environment.TEST_SCHEMA_DB = esquemaPruebas;
+    environment.TRASLADOS_SCHEMA_DB = esquemaPruebas;
     for (const variable of [
         'TEST_CONSULTA_MYSQL',
         'TEST_INTEGRIDAD_MYSQL',
@@ -23,6 +31,7 @@ if (mysql) {
         'TEST_MIGRACION_029_MYSQL',
         'TEST_MIGRACION_032_MYSQL',
         'TEST_MIGRACION_033_MYSQL',
+        'TEST_MIGRACION_034_MYSQL',
         'TEST_PORTAL_PUBLICO_MYSQL'
     ]) {
         environment[variable] = '1';
@@ -39,6 +48,7 @@ const archivos = mysql
         'test/migracion-029-reparacion-mysql.test.js',
         'test/migracion-032-portal-externo-mysql.test.js',
         'test/migracion-033-pin-cifrado-mysql.test.js',
+        'test/migracion-034-publicacion-portal-mysql.test.js',
         'test/portal-externo-mysql.test.js'
     ]
     : archivosDePrueba(path.join(process.cwd(), 'test'));

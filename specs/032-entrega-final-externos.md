@@ -1,7 +1,7 @@
 ---
 id: FEAT-ENTREGA-FINAL-EXTERNA
 title: Entrega final de radicados externos
-status: completed
+status: implementing
 risk: high
 repositories:
   - backend
@@ -19,8 +19,16 @@ entrega acreditada y el radicado pasa a `Entregado`.
 
 - Aplica a comunicaciones externas individuales y a globales externos con una
   única respuesta institucional.
-- Los globales internos informativos no tienen respuesta: cada dependencia
-  confirma únicamente su estado `Enterado`.
+- En radicados globales, la obligación de respuesta depende únicamente del
+  término vigente, sin depender de que la comunicación sea interna o externa.
+  Todo global que requiera respuesta tiene una dependencia responsable y una
+  única respuesta institucional.
+- Los globales internos con respuesta pasan a `Respondido` y no usan entrega
+  final, portal ciudadano ni acuse.
+- Los globales internos y externos informativos no tienen respuesta: cada
+  dependencia puede confirmar únicamente su estado `Enterado`.
+- Los globales externos informativos conservan el portal para seguimiento,
+  pero no muestran respuesta, descarga ni permiten acuse.
 - `enviado` e `intento_fallido` no cierran el radicado.
 - La entrega acreditada requiere la evidencia adicional ya exigida por el
   seguimiento de entregas.
@@ -32,18 +40,25 @@ entrega acreditada y el radicado pasa a `Entregado`.
 
 1. La dependencia registra la respuesta institucional y el backend conserva el
    estado `Respondido`.
-   En un global externo solo puede responder la dependencia responsable
+   En un global con respuesta solo puede responder la dependencia responsable
    seleccionada por Ventanilla o Administrador. La respuesta es única para el
    global y queda vinculada a su asignación responsable.
-2. Ventanilla consulta el historial y puede registrar actuaciones de envío,
+2. Una respuesta externa no se publica automáticamente en el portal. Solo
+   Administrador o Ventanilla puede publicarla; se registra actor, rol y fecha.
+   Retirarla solo está permitido si no se ha confirmado ningún acuse web para
+   esa respuesta; el acuse confirmado no puede anularse ni alterarse.
+3. Ventanilla consulta el historial y puede registrar actuaciones de envío,
    intento fallido o entrega acreditada.
-3. Al crear una entrega acreditada, la misma transacción bloquea el radicado,
+4. Al crear una entrega acreditada, la misma transacción bloquea el radicado,
    verifica que tenga respuesta y actualiza su estado a `Entregado`.
-4. El estado `Entregado` es final y no se puede modificar mediante la ruta
+5. El estado `Entregado` es final y no se puede modificar mediante la ruta
    genérica de estados.
-5. Al anular la única entrega acreditada vigente, el estado vuelve a
+6. Al anular la única entrega acreditada vigente, el estado vuelve a
    `Respondido`; el historial y las evidencias se conservan.
-6. Una nueva acreditación puede volver a cambiar el estado a `Entregado`.
+7. Una nueva acreditación puede volver a cambiar el estado a `Entregado`.
+8. El portal registra una descarga de respuesta publicada y permite confirmar
+   el acuse después de que el servidor haya entregado al menos un PDF. El acuse
+   web y la entrega física conservan la regla de primera entrega final vigente.
 
 # Globales y visibilidad
 
@@ -55,10 +70,10 @@ entrega acreditada y el radicado pasa a `Entregado`.
   contenido y los documentos de la respuesta.
 - Las otras dependencias pueden consultar que existe respuesta y su estado,
   pero no reciben el contenido ni los documentos.
-- En un global externo, una dependencia no responsable permanece en `Recibido`
-  hasta abrir correctamente el documento original; después pasa a `Enterado`.
-  No puede usar `En trámite`, `Pendiente` ni registrar la respuesta. La
-  dependencia responsable conserva exclusivamente el flujo de respuesta.
+- En un global con respuesta, una dependencia no responsable permanece en
+  `Recibido` hasta abrir correctamente el documento original; después pasa a
+  `Enterado`. No puede usar `En trámite`, `Pendiente` ni registrar la respuesta.
+  La dependencia responsable conserva exclusivamente el flujo de respuesta.
 - La apertura exitosa del documento original registra una única actuación
   `documento_original_abierto` por asignación de funcionario. Esta actuación
   no cambia el estado de la dependencia responsable ni se registra para
@@ -66,8 +81,9 @@ entrega acreditada y el radicado pasa a `Entregado`.
 - La presentación agrupada expone en `resumen_global` los contadores
   `respondidas`, `enteradas`, `recibidas`, `en_tramite` y `pendientes`,
   derivados de las asignaciones actuales sin alterar sus estados.
-- Para un global externo agrupado, la existencia de la respuesta única hace que
-  el semáforo global sea Completado desde Respondido; este cálculo no reemplaza
+- Para un global agrupado con respuesta, la existencia de la respuesta única
+  hace que el semáforo global sea Completado desde Respondido; solo el global
+  externo continúa además con el estado de entrega. Este cálculo no reemplaza
   ni modifica los estados individuales de las asignaciones no responsables.
 - Solo Ventanilla y Administrador pueden registrar la entrega final del global.
 
@@ -78,6 +94,7 @@ entrega acreditada y el radicado pasa a `Entregado`.
 - `ventanilla`: registra y anula actuaciones de entrega.
 - `administrador`: conserva esas capacidades como contingencia auditada.
 - La autorización final siempre se valida en backend.
+- Solo Administrador y Ventanilla publican o retiran respuestas del portal.
 
 # Compatibilidad y auditoría
 
@@ -93,19 +110,31 @@ detiene la operación antes del DDL.
 # Criterios de aceptación
 
 - Una respuesta de dependencia deja el radicado en `Respondido`.
+- Una respuesta externa no publicada no es visible ni descargable desde el
+  portal ciudadano.
+- Publicar una respuesta no cambia el estado a `Entregado`.
+- Descargar al menos un PDF publicado habilita el acuse web; sin adjuntos no se
+  puede confirmar el acuse.
+- Retirar una respuesta publicada después de cualquier acuse confirmado recibe
+  `409`; el acuse confirmado tampoco puede anularse ni alterarse.
 - Un envío o intento fallido mantiene `Respondido`.
 - Una entrega acreditada cambia atómicamente el estado a `Entregado`.
 - Un funcionario recibe `403` al intentar registrar una entrega.
-- No se aceptan radicados internos o sin respuesta.
+- Los radicados internos y externos pueden requerir respuesta o ser
+  informativos según el término vigente.
+- Los globales informativos no aceptan dependencia responsable, respuesta,
+  entrega final ni acuse.
 - Un global externo no admite dos respuestas, incluso si dos dependencias
   intentan responder concurrentemente.
-- Una dependencia no responsable de un global externo solo puede pasar de
+- Una dependencia no responsable de un global con respuesta solo puede pasar de
   `Recibido` a `Enterado`; la dependencia responsable no puede cerrar su
   asignación como `Enterado`.
 - Planeación conserva el estado pendiente al abrir el documento, pero el
   historial muestra `Documento original abierto` con actor, dependencia y
   asignación. Repetir la descarga no duplica la actuación.
 - No existen dos entregas acreditadas vigentes para una misma respuesta.
+- El acuse web no duplica la entrega física ni se registra sin una descarga
+  satisfactoria de un PDF publicado.
 - Anular la acreditación restaura `Respondido` sin borrar evidencias.
 - Los reintentos idempotentes no duplican actuaciones ni transiciones.
 - La interfaz muestra el estado y los mensajes de entrega sin habilitar el

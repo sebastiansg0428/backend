@@ -113,6 +113,13 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
                     filas.some(f => f.id === v[0] && f.contrato !== 1) ? [{ registro_id: v[0] }] : [],
                 ];
                 if (sql.includes('FROM documentos_respuesta')) return [[]];
+                if (sql.includes("SELECT 'publicacion' AS tipo")) return [[]];
+                if (sql.includes('FROM eventos_portal_respuesta')) return [[]];
+                if (sql.includes("SELECT 'acuse' AS tipo")) return [[]];
+                if (sql.includes('SELECT rr.fecha_envio AS ocurrido_en_utc')) return [[{
+                    ocurrido_en_utc: '2026-01-05 09:00:00.000000',
+                    actor_nombre: 'Funcionario fixture',
+                }]];
                 if (sql.includes("resultado='entrega_acreditada'")) {
                     if (sql.includes('COUNT(*)')) return [[{ total: filas.length, acreditada: 0 }]];
                     return [[]];

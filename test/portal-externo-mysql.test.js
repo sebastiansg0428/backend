@@ -8,6 +8,7 @@ const { PDFDocument } = require('pdf-lib');
 const { crearEntornoMysql } = require('../test-support/mysql-aislado.cjs');
 const { migrarPortalExterno } = require('../migrations/032_portal_externo_ciudadano');
 const { migrarPinCifrado } = require('../migrations/033_pin_cifrado_portal');
+const { migrarPublicacionPortal } = require('../migrations/034_publicacion_portal_ciudadano');
 
 test('portal externo autentica, protege PDF y cierra entrega con idempotencia hibrida', {
     skip: process.env.TEST_PORTAL_PUBLICO_MYSQL !== '1',
@@ -23,10 +24,53 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     const { crearAccesoPortal, emitirPinPortal, DURACION_TOKEN_MS } = require('../portal-externo');
     entorno.registrarPool(pool);
     assert.equal((await pool.query('SELECT DATABASE() AS nombre'))[0][0].nombre, entorno.nombre);
+    const [[traslados]] = await pool.execute(
+        `SELECT COUNT(*) AS total FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='solicitudes_traslado'`
+    );
+    if (Number(traslados.total) === 0) {
+        await require('../migrations/023_solicitudes_traslado')(pool);
+    }
+    const [[intentos]] = await pool.execute(
+        `SELECT COUNT(*) AS total FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='intentos_radicacion'`
+    );
+    if (Number(intentos.total) === 0) {
+        const sqlOriginal = await fs.readFile(
+            path.join(__dirname, '../migrations/022_idempotencia_radicacion.sql'), 'utf8'
+        );
+        const [[columnaRadicado]] = await pool.execute(
+            `SELECT COLUMN_TYPE,CHARACTER_SET_NAME,COLLATION_NAME
+             FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='radicados'
+               AND COLUMN_NAME='numero_radicado'`
+        );
+        assert.ok(columnaRadicado, 'La base temporal debe tener radicados.numero_radicado.');
+        const tipoRadicado = `${columnaRadicado.COLUMN_TYPE} CHARACTER SET ${columnaRadicado.CHARACTER_SET_NAME} COLLATE ${columnaRadicado.COLLATION_NAME}`;
+        const sqlIdempotencia = sqlOriginal.replace(
+            /numero_radicado VARCHAR\(100\) NULL/,
+            `numero_radicado ${tipoRadicado} NULL`
+        );
+        assert.notEqual(sqlIdempotencia, sqlOriginal, 'El fixture 022 debe adaptar tipo y colación dentro de la base temporal.');
+        await pool.query(sqlIdempotencia);
+    }
+    await require('../migrations/024_integridad_referencial')
+        .migrarIntegridad(pool, { aplicar: true });
+    await require('../migrations/025_seguimiento_entrega')
+        .migrarEntregas(pool, { aplicar: true });
+    await require('../migrations/026_documentos_entrega')
+        .migrarDocumentosEntrega(pool, { aplicar: true });
+    await require('../migrations/028_rol_actor_historial')
+        .migrarRolActor(pool, { aplicar: true });
+    await require('../migrations/030_estado_entregado')
+        .migrarEstadoEntregado(pool, { aplicar: true });
+    await require('../migrations/031_responsable_global_externo')
+        .migrar(pool, { aplicar: true });
     const resultado032 = await migrarPortalExterno(pool, { aplicar: true });
     assert.equal(resultado032.estado, 'aplicada');
     assert.ok([0, 2].includes(resultado032.cambios));
     assert.deepEqual(await migrarPinCifrado(pool, { aplicar: true }), { estado: 'aplicada', cambios: 1 });
+    assert.deepEqual(await migrarPublicacionPortal(pool, { aplicar: true }), { estado: 'aplicada', cambios: 2 });
 
     const numero = 'RAD-20261203-9001';
     await pool.execute(`INSERT INTO radicados(numero_radicado,tipo_documento,tipo_comunicacion,
@@ -39,6 +83,26 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     const [actor] = await pool.execute(
         `INSERT INTO usuarios(nombre,email,password,rol,dependencia_id,activo)
          VALUES ('Actor portal','actor-portal@example.test','no-utilizable','ventanilla',NULL,1)`
+    );
+    const [dependenciaFuncionario] = await pool.execute(
+        `INSERT INTO dependencias(nombre) VALUES ('Dependencia funcionario portal')`
+    );
+    const [funcionario] = await pool.execute(
+        `INSERT INTO usuarios(nombre,email,password,rol,dependencia_id,activo)
+         VALUES ('Funcionario portal','funcionario-portal@example.test','no-utilizable','funcionario',?,1)`,
+        [dependenciaFuncionario.insertId]
+    );
+    const [dependenciaAjena] = await pool.execute(
+        `INSERT INTO dependencias(nombre) VALUES ('Dependencia ajena portal')`
+    );
+    const [funcionarioAjeno] = await pool.execute(
+        `INSERT INTO usuarios(nombre,email,password,rol,dependencia_id,activo)
+         VALUES ('Funcionario ajeno portal','funcionario-ajeno-portal@example.test','no-utilizable','funcionario',?,1)`,
+        [dependenciaAjena.insertId]
+    );
+    await pool.execute(
+        'UPDATE radicados SET dependencia_destino_id=? WHERE numero_radicado=?',
+        [dependenciaFuncionario.insertId, numero]
     );
     const [respuesta] = await pool.execute(
         `INSERT INTO respuestas_radicado(numero_radicado,contenido,usuario_id)
@@ -78,8 +142,9 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     assert.equal(accesoHttp.headers.get('access-control-allow-origin'), 'http://localhost:5173');
     const autenticado = await accesoHttp.json();
     assert.equal(autenticado.expires_in, 900);
-    assert.equal(autenticado.estado.respuesta_disponible, true);
-    assert.equal(autenticado.estado.documentos_disponibles, 1);
+    assert.equal(autenticado.estado.respuesta_disponible, false);
+    assert.equal(autenticado.estado.respuesta_pendiente_publicacion, true);
+    assert.equal(autenticado.estado.documentos_disponibles, 0);
     assert.deepEqual(autenticado.estado.hitos.map(hito => hito.titulo), [
         'Radicado recibido', 'En trámite', 'Respuesta emitida', 'Entregado'
     ]);
@@ -87,9 +152,47 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     assert.equal(Object.hasOwn(autenticado.estado, 'usuario_id'), false);
 
     const tokenHeaders = { Origin: 'http://localhost:5173', Authorization: `Bearer ${autenticado.token}` };
+    const { crearSesion } = require('../auth');
+    const tokenInterno = crearSesion(actor.insertId);
+    const tokenFuncionario = crearSesion(funcionario.insertId);
+    const tokenFuncionarioAjeno = crearSesion(funcionarioAjeno.insertId);
+    const intentoFuncionario = await fetch(`${base}/api/radicados/${numero}/respuesta/publicacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionario}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respuesta_id: respuesta.insertId, accion: 'publicar' })
+    });
+    assert.equal(intentoFuncionario.status, 403);
+    const publicar = await fetch(`${base}/api/radicados/${numero}/respuesta/publicacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respuesta_id: respuesta.insertId, accion: 'publicar' })
+    });
+    assert.equal(publicar.status, 200);
+    const publicacionBody = await publicar.json();
+    assert.equal(publicacionBody.estado, 'publicada');
+    assert.equal(publicacionBody.publicacion.actor_nombre, 'Actor portal');
+    assert.equal(publicacionBody.publicacion.actor_rol, 'ventanilla');
+    const retirarAntesDelAcuse = await fetch(`${base}/api/radicados/${numero}/respuesta/publicacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respuesta_id: respuesta.insertId, accion: 'retirar' })
+    });
+    assert.equal(retirarAntesDelAcuse.status, 200);
     const estado = await fetch(`${base}/api/public/portal/estado`, { headers: tokenHeaders });
     assert.equal(estado.status, 200);
-    assert.equal((await estado.json()).estado.numero_radicado, numero);
+    assert.equal((await estado.clone().json()).estado.respuesta_disponible, false);
+    const republicar = await fetch(`${base}/api/radicados/${numero}/respuesta/publicacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respuesta_id: respuesta.insertId, accion: 'publicar' })
+    });
+    assert.equal(republicar.status, 200);
+    const estadoFinal = await fetch(`${base}/api/public/portal/estado`, { headers: tokenHeaders });
+    assert.equal(estadoFinal.status, 200);
+    const estadoPublicado = (await estadoFinal.json()).estado;
+    assert.equal(estadoPublicado.respuesta_disponible, true);
+    assert.equal(estadoPublicado.documentos[0].descargado, false);
+    assert.equal(estadoPublicado.numero_radicado, numero);
     const documento = await pool.query('SELECT id FROM documentos_respuesta WHERE respuesta_id=?', [respuesta.insertId]);
     const pdfHttp = await fetch(`${base}/api/public/portal/respuesta/${documento[0][0].id}`, { headers: tokenHeaders });
     assert.equal(pdfHttp.status, 200);
@@ -98,6 +201,15 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     assert.equal(pdfHttp.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(pdfHttp.headers.get('cache-control'), 'no-store');
     assert.equal(Buffer.compare(Buffer.from(await pdfHttp.arrayBuffer()), contenido), 0);
+    const pdfReintentado = await fetch(`${base}/api/public/portal/respuesta/${documento[0][0].id}`, { headers: tokenHeaders });
+    assert.equal(pdfReintentado.status, 200);
+    await pdfReintentado.arrayBuffer();
+    const [[conteoDescargas]] = await pool.execute(
+        `SELECT COUNT(*) AS total FROM eventos_portal_respuesta
+         WHERE respuesta_id=? AND documento_id=? AND tipo='descarga'`,
+        [respuesta.insertId, documento[0][0].id]
+    );
+    assert.equal(Number(conteoDescargas.total), 1);
 
     const claveAcuse = randomUUID();
     const acuseHttp = await fetch(`${base}/api/public/portal/acuse`, {
@@ -124,6 +236,11 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     const replayBody = await replay.json();
     assert.equal(replayBody.replayed, true);
     assert.equal(replayBody.acuse.id, acuseInicial.acuse.id);
+    const [[conteoTrasReplay]] = await pool.execute(
+        'SELECT COUNT(*) AS total FROM entregas_web_ciudadano WHERE numero_radicado=?',
+        [numero]
+    );
+    assert.equal(Number(conteoTrasReplay.total), 1);
 
     const claveDistinta = randomUUID();
     const segundoIntento = await fetch(`${base}/api/public/portal/acuse`, {
@@ -153,6 +270,14 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         `INSERT INTO respuestas_radicado(numero_radicado,contenido,usuario_id,fecha_envio)
          VALUES (?, 'Respuesta para prueba fisica', ?, '2026-12-03 12:01:00')`, [numeroFisico, actor.insertId]
     );
+    await pool.execute(
+        `INSERT INTO publicaciones_portal_respuesta
+            (respuesta_id,numero_radicado,accion,actor_id,actor_nombre,actor_rol,ocurrido_en_utc)
+         VALUES (?,?,'publicada',?,'Actor portal','ventanilla',UTC_TIMESTAMP(6))`,
+        [respuestaFisica.insertId, numeroFisico, actor.insertId]);
+    await pool.execute(
+        `INSERT INTO eventos_portal_respuesta(numero_radicado,respuesta_id,tipo,ocurrido_en_utc)
+         VALUES (?,?,'descarga',UTC_TIMESTAMP(6))`, [numeroFisico, respuestaFisica.insertId]);
     await pool.execute(`INSERT INTO registros_entrega_respuesta
         (respuesta_id,canal,resultado,destinatario,destino,fecha_actuacion_utc,observaciones,
          actor_id,actor_nombre,clave,huella,creado_en_utc)
@@ -190,6 +315,14 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         `INSERT INTO respuestas_radicado(numero_radicado,contenido,usuario_id,fecha_envio)
          VALUES (?, 'Respuesta para prueba concurrente', ?, '2026-12-03 12:01:00')`, [numeroConcurrencia, actor.insertId]
     );
+    await pool.execute(
+        `INSERT INTO publicaciones_portal_respuesta
+            (respuesta_id,numero_radicado,accion,actor_id,actor_nombre,actor_rol,ocurrido_en_utc)
+         VALUES (?,?,'publicada',?,'Actor portal','ventanilla',UTC_TIMESTAMP(6))`,
+        [respuestaConcurrente.insertId, numeroConcurrencia, actor.insertId]);
+    await pool.execute(
+        `INSERT INTO eventos_portal_respuesta(numero_radicado,respuesta_id,tipo,ocurrido_en_utc)
+         VALUES (?,?,'descarga',UTC_TIMESTAMP(6))`, [numeroConcurrencia, respuestaConcurrente.insertId]);
     const accesoConcurrente = await crearAccesoPortal(pool, numeroConcurrencia, new Date('2026-12-03T17:00:00.000Z'));
     const accesoConcurrenteHttp = await fetch(`${base}/api/public/portal/acceso`, {
         method: 'POST', headers, body: JSON.stringify({ numero_radicado: numeroConcurrencia, pin: accesoConcurrente.pin })
@@ -208,8 +341,106 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     const [[conteoConcurrente]] = await pool.execute('SELECT COUNT(*) AS total FROM entregas_web_ciudadano WHERE respuesta_id=?', [respuestaConcurrente.insertId]);
     assert.equal(Number(conteoConcurrente.total), 1);
 
-    const { crearSesion } = require('../auth');
-    const tokenInterno = crearSesion(actor.insertId);
+    const numeroCommitIncierto = 'RAD-20261203-9004';
+    await pool.execute(`INSERT INTO radicados(numero_radicado,tipo_documento,tipo_comunicacion,
+        tiempo_de_respuesta,remitente_nombre,remitente_documento,remitente_telefono,
+        dependencia_destino,asunto_documento,usuario_recibe,estado,fecha_hora_recepcion,
+        destino_todas_dependencias,requiere_respuesta)
+        VALUES (?,'Solicitud','Externa','15 dias habiles','Persona externa','12348','0000000000',
+        'Dependencia de prueba','Asunto commit incierto','Ventanilla de prueba','Respondido',
+        '2026-12-03 12:00:00',0,1)`, [numeroCommitIncierto]);
+    const [respuestaCommitIncierto] = await pool.execute(
+        `INSERT INTO respuestas_radicado(numero_radicado,contenido,usuario_id,fecha_envio)
+         VALUES (?, 'Respuesta para commit incierto', ?, '2026-12-03 12:01:00')`,
+        [numeroCommitIncierto, actor.insertId]
+    );
+    await pool.execute(
+        `INSERT INTO publicaciones_portal_respuesta
+            (respuesta_id,numero_radicado,accion,actor_id,actor_nombre,actor_rol,ocurrido_en_utc)
+         VALUES (?,?,'publicada',?,'Actor portal','ventanilla',UTC_TIMESTAMP(6))`,
+        [respuestaCommitIncierto.insertId, numeroCommitIncierto, actor.insertId]
+    );
+    await pool.execute(
+        `INSERT INTO eventos_portal_respuesta(numero_radicado,respuesta_id,tipo,ocurrido_en_utc)
+         VALUES (?,?,'descarga',UTC_TIMESTAMP(6))`,
+        [numeroCommitIncierto, respuestaCommitIncierto.insertId]
+    );
+    const accesoCommitIncierto = await crearAccesoPortal(
+        pool,
+        numeroCommitIncierto,
+        new Date('2026-12-03T17:00:00.000Z')
+    );
+    const accesoCommitInciertoHttp = await fetch(`${base}/api/public/portal/acceso`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+            numero_radicado: numeroCommitIncierto,
+            pin: accesoCommitIncierto.pin,
+        }),
+    });
+    assert.equal(accesoCommitInciertoHttp.status, 200);
+    const estadoCommitIncierto = await accesoCommitInciertoHttp.json();
+    const headersCommitIncierto = {
+        Origin: headers.Origin,
+        Authorization: `Bearer ${estadoCommitIncierto.token}`,
+        'Content-Type': 'application/json',
+    };
+    const claveCommitIncierto = randomUUID();
+    const obtenerConexion = pool.getConnection.bind(pool);
+    const falloCommit = t.mock.method(pool, 'getConnection', async () => {
+        falloCommit.mock.restore();
+        const connection = await obtenerConexion();
+        const commit = connection.commit.bind(connection);
+        const release = connection.release.bind(connection);
+        connection.commit = async () => {
+            await commit();
+            throw Object.assign(
+                new Error('Conexion ficticia perdida despues del COMMIT'),
+                { code: 'FIXTURE_COMMIT' }
+            );
+        };
+        connection.release = () => {
+            connection.commit = commit;
+            connection.release = release;
+            release();
+        };
+        return connection;
+    });
+    try {
+        const acuseCommitIncierto = await fetch(`${base}/api/public/portal/acuse`, {
+            method: 'POST',
+            headers: {
+                ...headersCommitIncierto,
+                'Idempotency-Key': claveCommitIncierto,
+            },
+            body: JSON.stringify({ actor_tipo: 'ciudadano', confirmado: true }),
+        });
+        assert.equal(acuseCommitIncierto.status, 500);
+    } finally {
+        falloCommit.mock.restore();
+    }
+    const replayCommitIncierto = await fetch(`${base}/api/public/portal/acuse`, {
+        method: 'POST',
+        headers: {
+            ...headersCommitIncierto,
+            'Idempotency-Key': claveCommitIncierto,
+        },
+        body: JSON.stringify({ actor_tipo: 'ciudadano', confirmado: true }),
+    });
+    assert.equal(replayCommitIncierto.status, 200);
+    const replayCommitInciertoBody = await replayCommitIncierto.json();
+    assert.equal(replayCommitInciertoBody.replayed, true);
+    const [[conteoCommitIncierto]] = await pool.execute(
+        'SELECT COUNT(*) AS total FROM entregas_web_ciudadano WHERE numero_radicado=?',
+        [numeroCommitIncierto]
+    );
+    assert.equal(Number(conteoCommitIncierto.total), 1);
+    const [[estadoCommitInciertoGuardado]] = await pool.execute(
+        'SELECT estado FROM radicados WHERE numero_radicado=?',
+        [numeroCommitIncierto]
+    );
+    assert.equal(estadoCommitInciertoGuardado.estado, 'Entregado');
+
     const reimpresion = await fetch(`${base}/api/public/portal/reimpresion/${numero}`, {
         headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}` },
     });
@@ -217,6 +448,17 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     assert.deepEqual(await reimpresion.json(), {
         success: true, numero_radicado: numero, portal_pin: acceso.pin,
     });
+    const reimpresionFuncionario = await fetch(`${base}/api/public/portal/reimpresion/${numero}`, {
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionario}` },
+    });
+    assert.equal(reimpresionFuncionario.status, 200);
+    assert.deepEqual(await reimpresionFuncionario.json(), {
+        success: true, numero_radicado: numero, portal_pin: acceso.pin,
+    });
+    const reimpresionFuncionarioAjeno = await fetch(`${base}/api/public/portal/reimpresion/${numero}`, {
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionarioAjeno}` },
+    });
+    assert.equal(reimpresionFuncionarioAjeno.status, 404);
     const [[conteoRadicado]] = await pool.execute(
         'SELECT COUNT(*) AS total FROM radicados WHERE numero_radicado=?', [numero]
     );
@@ -231,25 +473,54 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ motivo: 'Anulacion administrativa de prueba' })
     });
-    assert.equal(anulacion.status, 200);
-    const anulacionBody = await anulacion.json();
-    assert.equal(anulacionBody.estado, 'Respondido');
-    const [[filaAnulada]] = await pool.execute(
+    assert.equal(anulacion.status, 409);
+    const anulacionFuncionario = await fetch(`${base}/api/radicados/${numero}/entregas-web/${acuseInicial.acuse.id}/anulacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionario}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo: 'Intento no autorizado' })
+    });
+    assert.equal(anulacionFuncionario.status, 403);
+    let conexionesAnulacion = 0;
+    const obtenerConexionAnulacion = t.mock.method(pool, 'getConnection', async () => {
+        conexionesAnulacion += 1;
+        throw new Error('La anulacion web no debe abrir conexiones.');
+    });
+    const consultasAnulacion = [];
+    const ejecutarConsulta = pool.execute.bind(pool);
+    const ejecutarAnulacion = t.mock.method(pool, 'execute', async (sql, ...parametros) => {
+        consultasAnulacion.push(String(sql));
+        if (!/^\s*SELECT\b/i.test(String(sql))) {
+            throw new Error('La anulacion web no debe escribir en la base.');
+        }
+        return ejecutarConsulta(sql, ...parametros);
+    });
+    try {
+        const anulacionSinEscritura = await fetch(`${base}/api/radicados/${numero}/entregas-web/${acuseInicial.acuse.id}/anulacion`, {
+            method: 'POST',
+            headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ motivo: 'Segundo intento administrativo' })
+        });
+        assert.equal(anulacionSinEscritura.status, 409);
+    } finally {
+        ejecutarAnulacion.mock.restore();
+        obtenerConexionAnulacion.mock.restore();
+    }
+    assert.equal(conexionesAnulacion, 0);
+    assert.ok(consultasAnulacion.length >= 1);
+    assert.ok(consultasAnulacion.every(sql => /^\s*SELECT\b/i.test(sql)));
+    const retirarTrasAcuse = await fetch(`${base}/api/radicados/${numero}/respuesta/publicacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respuesta_id: respuesta.insertId, accion: 'retirar' })
+    });
+    assert.equal(retirarTrasAcuse.status, 409);
+    const [[filaNoAlterada]] = await pool.execute(
         'SELECT anulado_en_utc,motivo_anulacion FROM entregas_web_ciudadano WHERE id=?', [acuseInicial.acuse.id]
     );
-    assert.ok(filaAnulada.anulado_en_utc);
-    assert.equal(filaAnulada.motivo_anulacion, 'Anulacion administrativa de prueba');
-    const [[estadoTrasAnulacion]] = await pool.execute('SELECT estado FROM radicados WHERE numero_radicado=?', [numero]);
-    assert.equal(estadoTrasAnulacion.estado, 'Respondido');
-    const nuevaClave = randomUUID();
-    const nuevoAcuse = await fetch(`${base}/api/public/portal/acuse`, {
-        method: 'POST',
-        headers: { ...tokenHeaders, 'Content-Type': 'application/json', 'Idempotency-Key': nuevaClave },
-        body: JSON.stringify({ actor_tipo: 'ciudadano', confirmado: true })
-    });
-    assert.equal(nuevoAcuse.status, 201);
-    const [[conteoTrasNuevaEntrega]] = await pool.execute('SELECT COUNT(*) AS total FROM entregas_web_ciudadano WHERE numero_radicado=?', [numero]);
-    assert.equal(Number(conteoTrasNuevaEntrega.total), 2);
+    assert.equal(filaNoAlterada.anulado_en_utc, null);
+    assert.equal(filaNoAlterada.motivo_anulacion, null);
+    const [[estadoNoAlterado]] = await pool.execute('SELECT estado FROM radicados WHERE numero_radicado=?', [numero]);
+    assert.equal(estadoNoAlterado.estado, 'Entregado');
 
     const invalido = await fetch(`${base}/api/public/portal/acceso`, {
         method: 'POST', headers, body: JSON.stringify({ numero_radicado: numero, pin: '00000000' })
@@ -267,4 +538,8 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     const rotado = await emitirPinPortal(pool, numero, { rotar: true });
     assert.equal(rotado.version, 2);
     assert.notEqual(rotado.pin, antes);
+    const tokenTrasRotacion = await fetch(`${base}/api/public/portal/estado`, {
+        headers: tokenHeaders
+    });
+    assert.equal(tokenTrasRotacion.status, 401);
 });

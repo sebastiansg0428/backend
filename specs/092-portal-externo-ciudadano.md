@@ -1,7 +1,7 @@
 ---
 id: FEAT-092
 title: Portal externo para ciudadano o entidad externa
-status: completed
+status: implementing
 risk: high
 repositories:
   - backend
@@ -21,6 +21,8 @@ Permitir que el titular consulte los hitos públicos de su radicado mediante un
 QR y un PIN de verificación, descargue la respuesta cuando esté disponible y,
 en una fase posterior, registre un acuse digital idempotente. La primera
 entrega válida —web o física— será la que cambie el radicado a `Entregado`.
+Los radicados externos informativos conservan el acceso para seguimiento, pero
+no ofrecen respuesta, descarga ni acuse digital.
 
 # Decisiones aprobadas
 
@@ -40,11 +42,21 @@ entrega válida —web o física— será la que cambie el radicado a `Entregado
   invalidar comprobantes ya entregados.
 - La entrega digital y la física convivirán mientras no exista una entrega
   final vigente. La primera confirmación válida gana; después no se permite
-  una segunda entrega oficial vigente. La anulación administrativa conserva la
-  evidencia y permite continuar según las reglas de entrega existentes.
+  una segunda entrega oficial vigente. Una vez confirmado por el ciudadano,
+  el acuse web no se anula ni altera; conserva su evidencia histórica.
 - La validación del estado, autorización e idempotencia será responsabilidad
   del backend en cada llamada. Reutilizar una `Idempotency-Key` con datos
   distintos deberá responder `409` y nunca modificar la operación original.
+- La respuesta de una dependencia permanece privada en el portal hasta que
+  Administrador o Ventanilla la publique expresamente. La publicación y su
+  eventual retiro conservan actor, rol y fecha/hora.
+- El ciudadano puede confirmar la recepción digital únicamente después de que
+  el servidor haya entregado correctamente al menos un PDF de respuesta. Cada
+  documento descargado se identifica una sola vez para la trazabilidad; no es
+  necesario descargar todos los adjuntos.
+- Administrador o Ventanilla pueden retirar una publicación solo si nunca se
+  ha confirmado un acuse web para esa respuesta. Después del acuse no se puede
+  retirar la publicación ni alterar/anular la entrega registrada.
 
 # Fase 1 implementada: esquema aislado
 
@@ -104,6 +116,10 @@ cada solicitud pública tendrá un alcance limitado al radicado validado.
   explícita cuando exista. La rotación incrementa `version`, invalida sesiones
   públicas en memoria para ese radicado y no cambia el radicado ni sus
   comprobantes anteriores de forma silenciosa.
+- En la bandeja de consulta, solo Administrador puede iniciar la rotación de
+  un PIN externo. La interfaz solicita confirmación, muestra el PIN nuevo una
+  sola vez y permite generar el comprobante actualizado; no expone esta acción
+  a Ventanilla ni a funcionarios.
 - `POST /api/public/portal/acceso` recibe número de radicado y PIN. La
   respuesta exitosa entrega un token opaco cuyo TTL es de 15 minutos. El token
   se conserva solo en memoria del proceso como hash y se elimina al expirar.
@@ -118,8 +134,10 @@ cada solicitud pública tendrá un alcance limitado al radicado validado.
   `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` y
   `Cache-Control: no-store`; nunca se expone una ruta de archivos abierta.
 - El estado público devuelve solo hitos y fechas: `Radicado recibido`,
-  `En trámite`, `Respuesta emitida` y `Entregado`. No devuelve observaciones,
-  usuarios internos, notas, asignaciones privadas ni auditoría interna.
+  `En trámite`, `Respuesta emitida` y `Entregado` cuando el radicado requiere
+  respuesta; un externo informativo solo muestra seguimiento de recepción y
+  trámite. No devuelve observaciones, usuarios internos, notas, asignaciones
+  privadas ni auditoría interna.
 - La API hereda la configuración CORS global existente. En `development` y
   `test` se permiten los orígenes locales y el Dev Tunnel configurado; en
   producción, staging, ausencia de `NODE_ENV` o cualquier otro entorno no
@@ -127,6 +145,9 @@ cada solicitud pública tendrá un alcance limitado al radicado validado.
   los valores locales. La prueba de esta fase se ejecuta con la migración 032
   aplicada dentro de una base temporal aislada y verifica `SELECT DATABASE()`
   antes de escribir.
+- La respuesta pública solo se incluye si existe una publicación vigente. Una
+  respuesta registrada pero no publicada no muestra documentos ni fecha de
+  disponibilidad como respuesta pública.
 
 Los estados de respuesta y entrega se vuelven a validar en backend en cada
 llamada. El acuse digital y su idempotencia quedan para la fase posterior; esta
@@ -239,10 +260,20 @@ revisar manualmente las fases del portal externo.
 - Dos solicitudes web concurrentes para el mismo radicado fueron ejercitadas
   sobre MariaDB aislada: una confirmó con `201`, la otra recibió `409` y quedó
   una sola fila.
+- La misma prueba confirmó que, si la conexión pierde la respuesta después de
+  un `COMMIT` confirmado, la primera llamada puede recibir `500` pero el
+  reintento con la misma `Idempotency-Key` recupera `200` con `replayed: true`;
+  el estado queda `Entregado` y permanece una sola fila de acuse.
 - La anulación web administrativa está restringida a Ventanilla y
   Administrador, conserva la fila, fecha, actor y motivo, restaura
   `Respondido` cuando no queda otro canal vigente y permite un nuevo acuse con
   una clave diferente.
+- Un intento de anular un acuse ya confirmado responde `409` y conserva
+  `anulado_en_utc`, `motivo_anulacion` y el estado `Entregado`; un funcionario
+  recibe `403`. La ruta de anulación no abre conexiones, transacciones ni
+  ejecuta SQL de escritura, comprobado con guardas sobre el pool.
+- **B2 — Anulación web: `completed`.** La implementación y sus comprobaciones
+  aisladas quedaron aprobadas.
 - `consultarEstado` y la descarga protegida reconocen también la respuesta de
   la dependencia responsable en un global externo, sin exponer observaciones o
   asignaciones internas.
@@ -279,6 +310,10 @@ ciudadano.
   interna. La vista interna conserva el estado `Entregado` y remite a la
   trazabilidad para distinguir el canal y su evidencia, sin atribuir por
   defecto todo cierre a Ventanilla.
+- El modal de detalle del radicado consume los eventos `descarga` y `acuse`
+  disponibles en `GET /api/radicados/:numero_radicado/entregas?pagina=1` y los
+  presenta separados del historial de actuaciones internas. El contrato y los
+  permisos del endpoint existente no cambian.
 
 ## Evidencia de Fase 4
 
@@ -331,12 +366,14 @@ El cifrado usa AES-256-GCM, formato versionado `v1`, y la clave de 32 bytes se
 lee desde `PORTAL_PIN_ENCRYPTION_KEY`, que debe configurarse fuera del
 repositorio. La ruta interna
 `GET /api/public/portal/reimpresion/:numero_radicado` exige sesión y los roles
-Administrador o Ventanilla, además de la autorización existente sobre el
-radicado. Devuelve solo el mismo PIN necesario para reconstruir el comprobante,
-con `Cache-Control: no-store`; no crea radicados, no rota el PIN y no cambia
-estados. La autorización recibe explícitamente el mismo `pool` que usa la
-ruta de reimpresión, para evitar consultar permisos y datos del PIN en bases
-distintas cuando se usan pools aislados.
+Administrador, Ventanilla o Funcionario, además de la autorización existente
+sobre el radicado. Los funcionarios solo pueden reimprimir comprobantes de
+radicados dentro de su ámbito autorizado por dependencia. Devuelve solo el mismo
+PIN necesario para reconstruir el comprobante, con `Cache-Control: no-store`;
+no crea radicados, no rota el PIN y no cambia estados. La autorización recibe
+explícitamente el mismo `pool` que usa la ruta de reimpresión, para evitar
+consultar permisos y datos del PIN en bases distintas cuando se usan pools
+aislados.
 
 `ConsultaRadicados.jsx` usa esa ruta solo para radicados externos que no traen
 el PIN en la fila. El generador actual reconstruye la URL pública determinística
@@ -363,6 +400,9 @@ retroactiva.
   `Radicacion.test.jsx`: 178 pruebas aprobadas. Se verifican la ruta de
   reimpresión, el mismo PIN, el fallback de radicados antiguos y que no se cree
   otro radicado.
+- La integración de `portal-externo-mysql.test.js` verifica que un funcionario
+  autorizado por su dependencia puede reimprimir y que otro fuera de ese ámbito
+  recibe `404`.
 
 # Fase 4c: hora pública de Bogotá y presentación móvil
 
@@ -388,32 +428,66 @@ mantienen condicionales según el estado público real.
 En esa etapa, la spec permanecía en `implementing` hasta completar la revisión
 humana de la hora de Bogotá, la expiración de sesión y la vista móvil.
 
-# Fase 4d: confirmación digital antes de descargar
+# Fase 4d (anterior): confirmación digital antes de descargar
 
-Cuando un radicado tenga respuesta disponible pero todavía no tenga una
-entrega final, el portal exige la confirmación explícita del ciudadano antes
-de descargar un documento. La casilla `Confirmo que recibí la respuesta` usa
-una asociación accesible estable mediante `id` y `htmlFor`; si no está marcada,
-no se genera una `Idempotency-Key` ni se envía el acuse.
+Esta secuencia fue reemplazada por la regla de descarga previa descrita en la
+Fase 5. Se conserva como antecedente y no representa el comportamiento vigente.
+La implementación previa registraba el acuse antes de iniciar la descarga.
 
-La acción `Confirmar y descargar PDF` registra primero el acuse mediante el
-endpoint existente y solo inicia la descarga si el backend confirma el cambio
-a `Entregado`. La clave de idempotencia se genera por intento de acuse, se
-conserva únicamente para reintentar el mismo intento ante fallos de red,
-errores `5xx` o respuestas inciertas, y se limpia después del éxito, un
-conflicto, un cambio de radicado o una acción distinta.
+## Fase 5: publicación manual, descarga trazable y acuse posterior
 
-Si el acuse se confirma pero la descarga falla, el radicado permanece
-`Entregado` y la descarga queda disponible para reintento sin registrar otro
-acuse. Los radicados ya `Entregado`, incluida la entrega física, permiten la
-descarga directa. Una respuesta sin documentos conserva el botón independiente
-de confirmación, porque no existe un archivo que descargar conjuntamente.
+- Registrar una respuesta no la publica automáticamente en el portal. El
+  ciudadano solo ve la respuesta después de su publicación oficial.
+- Solo Administrador y Ventanilla pueden publicar o retirar una respuesta.
+  Cada acción registra usuario, rol y fecha/hora UTC. La autorización se valida
+  en backend.
+- Publicar o retirar no cambia el estado del radicado a `Entregado`.
+- El retiro se permite solo mientras no se haya confirmado ningún acuse web. Si
+  ya existe, incluso si fue anulada administrativamente en una versión anterior, se
+  responde `409` y se conserva intacta la publicación y la entrega. Un acuse
+  confirmado no se puede anular ni alterar por la ruta administrativa.
+- El canal `Portal web` se muestra en el historial unificado junto con correo
+  electrónico, entrega presencial y correo físico/mensajería. Los eventos
+  incluyen respuesta registrada, publicación/retiro, acceso, descargas y acuse.
+- Cuando hay uno o más PDF, basta con que el servidor entregue correctamente
+  al menos uno para habilitar el acuse. Cada documento descargado se identifica
+  en la interfaz y los demás siguen disponibles; descargar más documentos no
+  duplica los eventos de descarga.
+- Al recibir correctamente un PDF, el portal registra la descarga y envía el
+  acuse idempotente. El acuse solo se registra si el backend confirma que el
+  PDF pertenece a una respuesta publicada para ese radicado. Un fallo de acuse
+  conserva la descarga y permite reintentar sin duplicar el acuse.
+- Sin PDF adjuntos, el portal no permite acuse digital; la entrega se gestiona
+  mediante entrega presencial u otro canal formal.
+- La primera entrega final vigente, web o física, gana. El acuse web cambia
+  `Respondido` a `Entregado`; publicar, acceder o descargar por sí solos no
+  cambian ese estado.
+- Un radicado ya `Entregado` por canal físico puede consultar y descargar una
+  respuesta publicada, pero no crear otro acuse.
 
-No se modifican endpoints, migraciones, permisos, estados backend ni datos
-persistentes. En esa etapa, la spec permanecía en `implementing` hasta
-completar la revisión manual del orden de llamadas, la confirmación previa y
-los reintentos en móvil y escritorio.
-- Build frontend y lint CSS: aprobados.
+### Criterios de aceptación de Fase 5
+
+- Una respuesta no publicada no revela disponibilidad ni documentos al portal.
+- Solo Administrador/Ventanilla pueden publicar y retirar; Funcionario recibe
+  `403`.
+- La publicación conserva actor y hora y no acredita la entrega final.
+- El retiro previo al acuse se audita; el retiro posterior devuelve `409`.
+  El acuse confirmado no se anula ni altera mediante la ruta administrativa.
+- La descarga de al menos un PDF queda registrada antes de permitir el acuse.
+- Reintentar descargas o acuses no crea eventos ni entregas duplicadas.
+- Un intento web concurrente con una entrega física respeta el `409` existente.
+- Una respuesta sin documentos no muestra acción de acuse digital.
+- El portal y el seguimiento interno muestran estados e hitos coherentes.
+
+### Pruebas de Fase 5
+
+- Backend unitario y HTTP: roles, publicación, retiro, visibilidad, descarga,
+  acuse condicionado a descarga, idempotencia y conflictos `409`.
+- MySQL aislado: migración aditiva, historial de publicación/descargas,
+  primera entrega final y concurrencia web/física; confirmar `SELECT DATABASE()`.
+- React: publicación/retiro por rol, estados vacíos/error, descargas múltiples,
+  descarga seguida de acuse y reintentos.
+- Build, lint CSS, pruebas visuales y revisión manual en móvil y escritorio.
 
 La revisión manual del comprobante reimpreso con un radicado nuevo, la
 configuración de `PORTAL_PIN_ENCRYPTION_KEY` en el entorno de ejecución y la
@@ -433,7 +507,8 @@ persistentes.
 
 La revisión manual mediante Dev Tunnel confirmó que `20:35 UTC` se muestra
 como `3:35 p. m.` en Bogotá, mientras recepción y respuesta conservan sus
-horas correctas. No quedan pendientes funcionales documentados para FEAT-092.
+horas correctas. La Fase 5 está en implementación; quedan pendientes la
+integración MySQL aislada y la revisión manual final.
 
 # AUD-006: sesiones en memoria y despliegue distribuido
 

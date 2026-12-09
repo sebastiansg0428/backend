@@ -110,14 +110,17 @@ async function limpiar(archivos) {
 async function respuestaElegible(c, numero, bloquear = false) {
     const [radicados] = await c.execute(
         `SELECT numero_radicado,tipo_comunicacion,destino_todas_dependencias,
-                dependencia_responsable_id FROM radicados
+                 requiere_respuesta,
+                 dependencia_responsable_id FROM radicados
          WHERE numero_radicado=?${bloquear ? ' FOR UPDATE' : ''}`, [numero]);
     if (!radicados.length) throw fallo(404, 'Radicado no encontrado.');
     const r = radicados[0];
     const esGlobalExterno = Number(r.destino_todas_dependencias) === 1 &&
         String(r.tipo_comunicacion).trim().toLowerCase() === 'externa' &&
         Number(r.dependencia_responsable_id) > 0;
-    if ((!esGlobalExterno && Number(r.destino_todas_dependencias)) || String(r.tipo_comunicacion).trim().toLowerCase() !== 'externa') {
+    if (Number(r.requiere_respuesta) !== 1 ||
+        (!esGlobalExterno && Number(r.destino_todas_dependencias)) ||
+        String(r.tipo_comunicacion).trim().toLowerCase() !== 'externa') {
         throw fallo(409, 'Solo se registra entrega para respuestas externas individuales o globales externos con responsable.');
     }
     const [respuestas] = await c.execute(esGlobalExterno
@@ -276,11 +279,56 @@ function crearRouterEntregas(uploadDir) {
             rows.map(row => row.id)))[0] : [];
             const registros = (await metadatosFecha(c, rows, req.entregaFechaReal)).map(row => ({ ...row, evidencias: evidencias.filter(e => e.registro_id === row.id)
                 .map(({ registro_id, ...e }) => e) }));
+            const [publicaciones] = await c.execute(
+                `SELECT 'publicacion' AS tipo,accion,actor_id,actor_nombre,actor_rol,
+                        ocurrido_en_utc, respuesta_id, NULL AS documento_nombre
+                 FROM publicaciones_portal_respuesta WHERE respuesta_id=?`,
+                [respuesta]);
+            const [eventosPortal] = await c.execute(
+                `SELECT ep.tipo,ep.ocurrido_en_utc,ep.respuesta_id,ep.documento_id,
+                        dr.nombre_archivo AS documento_nombre
+                 FROM eventos_portal_respuesta ep
+                 LEFT JOIN documentos_respuesta dr ON dr.id=ep.documento_id
+                 WHERE ep.numero_radicado=? AND (ep.respuesta_id=? OR ep.respuesta_id IS NULL)`,
+                [req.params.numero_radicado, respuesta]);
+            const [acuseWeb] = await c.execute(
+                `SELECT 'acuse' AS tipo,fecha_acuse_utc AS ocurrido_en_utc,respuesta_id,
+                        NULL AS documento_id,NULL AS documento_nombre
+                 FROM entregas_web_ciudadano
+                 WHERE numero_radicado=? AND respuesta_id=? AND anulado_en_utc IS NULL`,
+                [req.params.numero_radicado, respuesta]);
+            const [respuestaRegistrada] = await c.execute(
+                `SELECT rr.fecha_envio AS ocurrido_en_utc,u.nombre AS actor_nombre
+                 FROM respuestas_radicado rr
+                 LEFT JOIN usuarios u ON u.id=rr.usuario_id WHERE rr.id=?`,
+                [respuesta]);
+            const eventosPortalNormalizados = [
+                ...(respuestaRegistrada[0] ? [{
+                    tipo: 'respuesta_registrada',
+                    ocurrido_en_utc: respuestaRegistrada[0].ocurrido_en_utc,
+                    actor_nombre: respuestaRegistrada[0].actor_nombre,
+                    canal: 'institucional',
+                    titulo: 'Respuesta institucional registrada',
+                }] : []),
+                ...publicaciones.map(evento => ({
+                    ...evento, canal: 'digital_web',
+                    titulo: evento.accion === 'publicada' ? 'Respuesta publicada en portal' : 'Respuesta retirada del portal',
+                })),
+                ...eventosPortal.map(evento => ({
+                    ...evento, canal: 'digital_web',
+                    titulo: evento.tipo === 'acceso' ? 'Ciudadano accedió al portal'
+                        : `PDF descargado${evento.documento_nombre ? `: ${evento.documento_nombre}` : ''}`,
+                })),
+                ...acuseWeb.map(evento => ({
+                    ...evento, canal: 'digital_web',
+                    titulo: 'Recepción confirmada por portal web',
+                })),
+            ].sort((a, b) => String(b.ocurrido_en_utc).localeCompare(String(a.ocurrido_en_utc)));
             await c.commit();
             const total = Number(conteo.total);
             res.json({ success: true, automatico_disponible: req.entregaAutomatica,
                 fecha_real_disponible: Boolean(req.entregaFechaReal), resumen: Number(conteo.acreditada) ? 'entrega_acreditada' : resumen(ultimo),
-                registros, total, pagina, paginas: Math.ceil(total / 25) });
+                registros, eventos_portal: eventosPortalNormalizados, total, pagina, paginas: Math.ceil(total / 25) });
         } catch (error) {
             ({ connection: c, error } = await revertirTrasError(c, error)); next(error);
         } finally { if (c) c.release(); }

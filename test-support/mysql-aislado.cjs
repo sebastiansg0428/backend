@@ -9,8 +9,9 @@ async function crearEntornoMysql(t, prefijo) {
     assert.equal(require.cache[require.resolve('../db')], undefined,
         'Ejecutar cada integracion MySQL en un proceso separado, antes de cargar db/server.');
     const nombre = `ventanilla_${prefijo}_${randomBytes(6).toString('hex')}`;
-    const source = process.env.TEST_SCHEMA_DB || 'ventanilla_unica';
-    assert.ok(['ventanilla_unica', 'ventanilla_unica_test'].includes(source));
+    const source = process.env.TEST_SCHEMA_DB;
+    assert.equal(source, 'ventanilla_unica_test',
+        'Configura TEST_SCHEMA_DB=ventanilla_unica_test; no se permite consultar otra base fuente.');
     const mysql = require('mysql2/promise');
     const admin = await mysql.createConnection({
         host: process.env.DB_HOST || 'localhost', user: process.env.DB_USER || 'root',

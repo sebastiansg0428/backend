@@ -391,7 +391,7 @@ retroactiva.
 - La prueba unitaria de cifrado confirma formato `v1`, cifrado no reversible a
   simple lectura y recuperación correcta del mismo PIN sin exponerlo en el
   valor almacenado.
-- `npm run test:mysql`: 57 pruebas aprobadas, 0 omitidas y 0 fallidas. Incluye
+- `npm run test:mysql`: 58 pruebas aprobadas, 0 omitidas y 0 fallidas. Incluye
   migración 033, creación con hash y PIN cifrado, reimpresión autorizada,
   respuesta `409` para registros sin cifrado, ausencia de duplicación y
   `SELECT DATABASE()` en bases temporales. No se escribió en
@@ -507,8 +507,8 @@ persistentes.
 
 La revisión manual mediante Dev Tunnel confirmó que `20:35 UTC` se muestra
 como `3:35 p. m.` en Bogotá, mientras recepción y respuesta conservan sus
-horas correctas. La Fase 5 está en implementación; quedan pendientes la
-integración MySQL aislada y la revisión manual final.
+horas correctas. La integración MySQL aislada quedó verificada con 58 pruebas
+aprobadas; solo permanece pendiente la confirmación manual final del portal.
 
 # AUD-006: sesiones en memoria y despliegue distribuido
 

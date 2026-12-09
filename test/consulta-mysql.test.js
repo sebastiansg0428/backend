@@ -15,6 +15,9 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     const pool = require('../db');
     entorno.registrarPool(pool);
     await require('../migrations/031_responsable_global_externo').migrar(pool, { aplicar: true });
+    await require('../migrations/032_portal_externo_ciudadano').migrarPortalExterno(pool, { aplicar: true });
+    await require('../migrations/033_pin_cifrado_portal').migrarPinCifrado(pool, { aplicar: true });
+    await require('../migrations/034_publicacion_portal_ciudadano').migrarPublicacionPortal(pool, { aplicar: true });
     const [[baseActual]] = await pool.execute('SELECT DATABASE() AS nombre');
     assert.equal(baseActual.nombre, entorno.nombre);
     await pool.execute(`ALTER TABLE radicados

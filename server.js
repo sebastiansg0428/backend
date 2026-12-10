@@ -23,6 +23,7 @@ const { router: trasladosRouter, cancelarTrasladoPendiente } = require('./trasla
 const { crearRouterEntregas } = require('./entregas-respuesta');
 const { crearRouterInternas, registrarRecepcionInterna, internaIndividual } = require('./respuestas-internas');
 const { reservarNumeroRadicadoRespuesta } = require('./numeracion-radicados');
+const { crearRouterDashboard } = require('./dashboard-indicadores');
 const {
     crearAccesoPortal, crearRouterPortalPublico, crearRouterPortalAdministracion,
     crearRouterEntregasWebAdministracion, crearRouterPublicacionPortal
@@ -134,6 +135,7 @@ async function registrarAperturaDocumentoOriginal(req, documento) {
 app.use('/api/public/portal', crearRouterPortalPublico({ pool, uploadDir, sesiones: sesionesPortal }));
 app.use('/api', authRouter);
 app.use('/api', autenticar);
+app.use('/api', crearRouterDashboard({ pool }));
 app.use('/api/public/portal', crearRouterPortalAdministracion({ pool, sesiones: sesionesPortal }));
 app.use('/api', crearRouterEntregasWebAdministracion({ pool }));
 app.use('/api', crearRouterPublicacionPortal({ pool }));

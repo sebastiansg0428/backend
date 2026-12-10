@@ -19,7 +19,10 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
         { pagina: '0' }, { pagina: ['1'] }, { pagina: '1', limite: '101' },
         { pagina: '1', criticos: 'true' }, { pagina: '1', hoy: ['1'] },
         { pagina: '1', busqueda: ['texto'] }, { pagina: '1', busqueda: 'x'.repeat(151) },
-        { pagina: '1', tipo_comunicacion: 'inventado' }, { pagina: '1', vista: 'otra' }
+        { pagina: '1', tipo_comunicacion: 'inventado' }, { pagina: '1', vista: 'otra' },
+        { pagina: '1', indicador: 'inventado' },
+        { pagina: '1', desde: '2026-12-11', hasta: '2026-12-10' },
+        { pagina: '1', desde: '10-12-2026' }
     ]) assert.throws(() => opcionesConsulta(query), TypeError);
     const filtros = construirFiltros({ rol: 'funcionario', dependencia_id: 3 },
         opcionesConsulta({ pagina: '1', busqueda: "O'Neil_%", hoy: '1', tipo_comunicacion: 'sin-tipo' }), '2026-11-03');
@@ -37,6 +40,27 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
     const enviadosSedam = construirFiltros({ rol: 'funcionario', dependencia_id: 4 },
         opcionesConsulta({ pagina: '1', vista: 'generados' }), '2026-11-03');
     assert.deepEqual(enviadosSedam.valoresBase, [4, 4, 4]);
+});
+
+test('consulta aplica indicador y periodo enviados desde el dashboard', () => {
+    const opciones = opcionesConsulta({
+        pagina: '1',
+        indicador: 'pendientes',
+        desde: '2026-12-01',
+        hasta: '2026-12-10'
+    });
+    assert.equal(opciones.indicador, 'pendientes');
+    assert.equal(opciones.desde, '2026-12-01');
+    assert.equal(opciones.hasta, '2026-12-10');
+
+    const filtros = construirFiltros(
+        { rol: 'administrador', dependencia_id: null },
+        opciones,
+        '2026-12-10'
+    );
+    assert.match(filtros.filtro, /fecha_hora_recepcion/);
+    assert.match(filtros.filtro, /'recibido', 'en trámite', 'pendiente'/);
+    assert.deepEqual(filtros.valoresFiltro, ['2026-12-01', '2026-12-10']);
 });
 
 test('alerta legacy conserva el semáforo de la asignación pendiente en un global externo', () => {

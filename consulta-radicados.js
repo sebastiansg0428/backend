@@ -39,6 +39,7 @@ const SELECT = `r.*, ${TERMINO},
 const ORDEN = `ORDER BY COALESCE(r.fecha_hora_recepcion, r.fecha_creacion) DESC,
     r.numero_radicado DESC, COALESCE(rd.id, 0) DESC`;
 const FECHA = 'COALESCE(r.fecha_hora_recepcion, r.fecha_creacion)';
+const FECHA_DASHBOARD = 'r.fecha_hora_recepcion';
 const CLASE = `CASE
     WHEN LOWER(COALESCE(NULLIF(r.tipo_comunicacion, ''), r.tipo_documento, '')) LIKE '%interna%' THEN 'interna'
     WHEN LOWER(COALESCE(NULLIF(r.tipo_comunicacion, ''), r.tipo_documento, '')) LIKE '%externa%' THEN 'externa'
@@ -52,6 +53,7 @@ const ESTADO_ASIGNACION = `LOWER(TRIM(COALESCE(
     NULLIF(CONVERT(rd.estado USING utf8mb4) COLLATE utf8mb4_unicode_ci, ''),
     ''
 ))) COLLATE utf8mb4_unicode_ci`;
+const ESTADO_RADICADO = `LOWER(TRIM(COALESCE(r.estado, '')))`;
 const EXCLUIR_GLOBAL_ENTERADO_NO_RESPONSABLE = `NOT (
     r.destino_todas_dependencias = 1
     AND COALESCE(r.requiere_respuesta, 1) <> 0
@@ -59,6 +61,17 @@ const EXCLUIR_GLOBAL_ENTERADO_NO_RESPONSABLE = `NOT (
     AND rd.dependencia_id <> r.dependencia_responsable_id
     AND ${ESTADO_ASIGNACION} = 'enterado'
 )`;
+const INDICADORES_DASHBOARD = [
+    'total',
+    'pendientes',
+    'respondidos',
+    'entregados',
+    'por_vencer',
+    'vencidos',
+    'traslados_pendientes',
+    'respuestas_externas'
+];
+const INDICADORES_SEMAFORO = new Set(['por_vencer', 'vencidos']);
 
 function esAsignacionGlobalEnteradaNoResponsable(row) {
     return Boolean(row.destino_todas_dependencias && row.radicado_dependencia_id) &&
@@ -99,9 +112,27 @@ function opcionesConsulta(query) {
     if (!['detallada', 'agrupada'].includes(presentacion)) {
         throw new TypeError('presentacion debe ser detallada o agrupada.');
     }
-    return { pagina, limite, busqueda: busqueda.trim(), clase,
+    const resultado = { pagina, limite, busqueda: busqueda.trim(), clase,
         hoy: booleano('hoy'), criticos: booleano('criticos'), vista,
         ...(query.presentacion !== undefined ? { presentacion } : {}) };
+    if (query.indicador !== undefined) {
+        if (typeof query.indicador !== 'string' ||
+            !INDICADORES_DASHBOARD.includes(query.indicador)) {
+            throw new TypeError('indicador no es válido.');
+        }
+        resultado.indicador = query.indicador;
+    }
+    for (const campo of ['desde', 'hasta']) {
+        if (query[campo] === undefined) continue;
+        if (typeof query[campo] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(query[campo])) {
+            throw new TypeError(`${campo} debe tener formato YYYY-MM-DD.`);
+        }
+        resultado[campo] = obtenerFechaLocal(query[campo], campo);
+    }
+    if (resultado.desde && resultado.hasta && resultado.desde > resultado.hasta) {
+        throw new TypeError('desde no puede ser posterior a hasta.');
+    }
+    return resultado;
 }
 
 function agruparRadicados(rows) {
@@ -216,6 +247,32 @@ function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
         condiciones.push(`${CLASE} = ?`);
         valoresFiltro.push(opciones.clase);
     }
+    if (opciones.desde) {
+        condiciones.push(`${FECHA_DASHBOARD} >= CONCAT(?, ' 00:00:00')`);
+        valoresFiltro.push(opciones.desde);
+    }
+    if (opciones.hasta) {
+        condiciones.push(`${FECHA_DASHBOARD} < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)`);
+        valoresFiltro.push(opciones.hasta);
+    }
+    const indicador = opciones.indicador || 'total';
+    const filtrosIndicador = {
+        pendientes: `(${ESTADO_RADICADO}) IN ('recibido', 'en trámite', 'pendiente')`,
+        respondidos: `(${ESTADO_RADICADO}) = 'respondido'`,
+        entregados: `(${ESTADO_RADICADO}) = 'entregado'`,
+        traslados_pendientes: `EXISTS (
+            SELECT 1 FROM solicitudes_traslado st
+            WHERE st.numero_radicado = r.numero_radicado
+              AND st.estado = 'pendiente'
+        )`,
+        respuestas_externas: `LOWER(TRIM(COALESCE(r.tipo_comunicacion, ''))) = 'externa'
+            AND EXISTS (
+                SELECT 1 FROM respuestas_radicado rr
+                WHERE rr.numero_radicado = r.numero_radicado
+                  AND rr.numero_radicado_respuesta IS NOT NULL
+            )`
+    };
+    if (filtrosIndicador[indicador]) condiciones.push(filtrosIndicador[indicador]);
     return { base, valoresBase, filtro: condiciones.join(' AND '), valoresFiltro };
 }
 
@@ -260,6 +317,8 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         let vencidos = 0;
         const claves = [];
         const inicio = (opciones.pagina - 1) * opciones.limite;
+        const nivelIndicador = opciones.indicador === 'por_vencer'
+            ? 'alerta' : opciones.indicador === 'vencidos' ? 'vencido' : null;
         const [candidatosRows] = await connection.execute(
             `SELECT r.numero_radicado, r.estado, r.requiere_respuesta,
                 r.destino_todas_dependencias, r.fecha_creacion, r.tiempo_de_respuesta,
@@ -271,6 +330,7 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
             if (esAsignacionGlobalEnteradaNoResponsable(row)) continue;
             const nivel = presentarAlerta(row).semaforo.nivel;
             if (!['alerta', 'vencido'].includes(nivel)) continue;
+            if (nivelIndicador && nivel !== nivelIndicador) continue;
             resumen.criticos++;
             if (!Number(row.coincide_filtros)) continue;
             if (total >= inicio && claves.length < opciones.limite) {
@@ -281,7 +341,8 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
             else vencidos++;
         }
         let rows = [];
-        if (opciones.criticos || soloAlertas) {
+        const indicadorSemaforo = INDICADORES_SEMAFORO.has(opciones.indicador);
+        if (opciones.criticos || indicadorSemaforo || soloAlertas) {
             if (claves.length) {
                 [rows] = await connection.execute(
                     `SELECT ${SELECT} ${FROM} WHERE ${base} AND (${claves.map(() =>
@@ -334,5 +395,6 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
 
 module.exports = {
     opcionesConsulta, construirFiltros, consultarPagina, agruparRadicados,
-    presentarAlertaEnFecha, esAsignacionGlobalEnteradaNoResponsable, FROM, SELECT, ORDEN
+    presentarAlertaEnFecha, esAsignacionGlobalEnteradaNoResponsable, FROM, SELECT, ORDEN,
+    INDICADORES_DASHBOARD
 };

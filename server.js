@@ -56,40 +56,65 @@ if (!fs.existsSync(uploadRespuestasDir)) {
 const sesionesPortal = new Map();
 
 async function registrarAperturaDocumentoOriginal(req, documento) {
-    if (req.usuario.rol !== 'funcionario' || !documento?.radicado_dependencia_id) return;
+    if (req.usuario.rol !== 'funcionario' || !documento) return;
 
     let connection;
     try {
         connection = await pool.getConnection();
         await connection.beginTransaction();
-        const [asignaciones] = await connection.execute(
-            `SELECT rd.id, rd.dependencia_id, d.nombre AS dependencia_nombre
-             FROM radicado_dependencias rd
-             INNER JOIN dependencias d ON d.id = rd.dependencia_id
-             WHERE rd.id = ? AND rd.numero_radicado = ? AND rd.dependencia_id = ?
-             FOR UPDATE`,
-            [documento.radicado_dependencia_id, documento.numero_radicado, req.usuario.dependencia_id]
-        );
-        if (!asignaciones.length) {
+        let radicadoDependenciaId = documento.radicado_dependencia_id ?? null;
+        let dependenciaId = documento.dependencia_destino_id ?? req.usuario.dependencia_id;
+        let dependenciaNombre = documento.dependencia_destino ?? null;
+        if (radicadoDependenciaId) {
+            const [asignaciones] = await connection.execute(
+                `SELECT rd.id, rd.dependencia_id, d.nombre AS dependencia_nombre
+                 FROM radicado_dependencias rd
+                 INNER JOIN dependencias d ON d.id = rd.dependencia_id
+                 WHERE rd.id = ? AND rd.numero_radicado = ? AND rd.dependencia_id = ?
+                 FOR UPDATE`,
+                [radicadoDependenciaId, documento.numero_radicado, req.usuario.dependencia_id]
+            );
+            if (!asignaciones.length) {
+                await connection.commit();
+                return;
+            }
+            const asignacion = asignaciones[0];
+            dependenciaId = asignacion.dependencia_id;
+            dependenciaNombre = asignacion.dependencia_nombre;
+        } else if (Number(dependenciaId) !== Number(req.usuario.dependencia_id)) {
             await connection.commit();
             return;
         }
-        const asignacion = asignaciones[0];
+        if (!radicadoDependenciaId) {
+            const [radicados] = await connection.execute(
+                `SELECT numero_radicado
+                 FROM radicados
+                 WHERE numero_radicado = ? AND dependencia_destino_id = ?
+                 FOR UPDATE`,
+                [documento.numero_radicado, req.usuario.dependencia_id]
+            );
+            if (!radicados.length) {
+                await connection.commit();
+                return;
+            }
+        }
         const [eventos] = await connection.execute(
             `SELECT id FROM historial_radicado
-             WHERE numero_radicado = ? AND radicado_dependencia_id = ?
+             WHERE numero_radicado = ? AND
+                   ((radicado_dependencia_id = ?) OR
+                    (radicado_dependencia_id IS NULL AND ? IS NULL))
                AND event_type = 'documento_original_abierto'
              LIMIT 1`,
-            [documento.numero_radicado, asignacion.id]
+            [documento.numero_radicado, radicadoDependenciaId, radicadoDependenciaId]
         );
         if (!eventos.length) {
             await registrarEventoRadicado(connection, req, {
                 numeroRadicado: documento.numero_radicado,
                 tipo: 'documento_original_abierto',
                 motivo: 'La dependencia abrió correctamente el documento original.',
-                dependenciaId: asignacion.dependencia_id,
-                dependenciaNombre: asignacion.dependencia_nombre,
-                radicadoDependenciaId: asignacion.id
+                dependenciaId,
+                dependenciaNombre,
+                radicadoDependenciaId
             });
         }
         await connection.commit();
@@ -168,6 +193,7 @@ app.use('/uploads', autenticar, async (req, res, next) => {
                 `SELECT r.numero_radicado, r.destino_todas_dependencias,
                         r.tipo_comunicacion, r.requiere_respuesta,
                         r.dependencia_responsable_id,
+                        r.dependencia_destino_id, r.dependencia_destino,
                         rd.id AS radicado_dependencia_id
                  FROM radicados r
                  INNER JOIN documentos_radicado ddoc
@@ -2033,6 +2059,22 @@ app.put(
                 reversionIntentada = true;
                 await connection.rollback();
                 return responderError(res, 409, 'Los trámites informativos solo pueden permanecer en Recibido o cerrarse como Enterado.');
+            }
+            if (estadoNuevo === 'Enterado' && req.usuario.rol !== 'administrador') {
+                const [aperturas] = await connection.execute(
+                    `SELECT id FROM historial_radicado
+                     WHERE numero_radicado = ? AND
+                           ((radicado_dependencia_id = ?) OR
+                            (radicado_dependencia_id IS NULL AND ? IS NULL))
+                       AND event_type = 'documento_original_abierto'
+                     LIMIT 1`,
+                    [numero_radicado, idAsignacion, idAsignacion]
+                );
+                if (!aperturas.length) {
+                    reversionIntentada = true;
+                    await connection.rollback();
+                    return responderError(res, 409, 'Debes abrir correctamente el documento adjunto antes de confirmar Enterado.');
+                }
             }
             if (!idAsignacion && estadoNuevo === 'Enterado') {
                 await cancelarTrasladoPendiente(connection, req, numero_radicado);

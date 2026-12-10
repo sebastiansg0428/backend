@@ -14,6 +14,7 @@ test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin
     let global = false;
     let estado = 'Recibido';
     let fechaEnterado = null;
+    let apertura = false;
     const escrituras = [];
     t.mock.method(pool, 'execute', async sql => {
         assert.match(sql, /FROM usuarios u/);
@@ -25,7 +26,9 @@ test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin
             if (sql.includes("FROM solicitudes_traslado")) return [[]];
             if (sql.includes('SELECT estado, destino_todas_dependencias')) {
                 assert.match(sql, /FOR UPDATE/);
-                assert.match(sql, /dependencia_destino_id = \?/);
+                if (usuario.rol === 'funcionario') {
+                    assert.match(sql, /dependencia_destino_id = \?/);
+                }
                 return [[{ estado: global ? 'Recibido' : estado,
                     destino_todas_dependencias: Number(global), requiere_respuesta: regla }]];
             }
@@ -36,6 +39,10 @@ test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin
                     id: 50, estado, dependencia_id: 3,
                     dependencia_nombre: 'Talento Humano'
                 }]];
+            }
+            if (sql.includes("SELECT id FROM historial_radicado") &&
+                sql.includes("event_type = 'documento_original_abierto'")) {
+                return [apertura ? [{ id: 70 }] : []];
             }
             if (sql.includes('UPDATE radicados') || sql.includes('UPDATE radicado_dependencias')) {
                 estado = valores[0];
@@ -68,6 +75,7 @@ test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin
     for (const esGlobal of [false, true]) {
         global = esGlobal;
         estado = 'Recibido';
+        apertura = false;
         escrituras.length = 0;
         for (const estadoIntermedio of ['En trámite', 'Pendiente']) {
             const intermedio = await pedir(estadoIntermedio);
@@ -75,6 +83,11 @@ test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin
             assert.match((await intermedio.json()).message, /solo pueden permanecer en Recibido o cerrarse como Enterado/);
             assert.equal(escrituras.length, 0);
         }
+        const sinApertura = await pedir('Enterado');
+        assert.equal(sinApertura.status, 409);
+        assert.match((await sinApertura.json()).message, /abrir correctamente el documento/);
+        assert.equal(escrituras.length, 0);
+        apertura = true;
         const cierre = await pedir('Enterado');
         assert.equal(cierre.status, 200);
         const datos = await cierre.json();
@@ -99,4 +112,11 @@ test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin
     estado = 'Respondido';
     assert.equal((await pedir('Pendiente')).status, 409);
     assert.equal(escrituras.some(e => /fecha_respuesta|respuestas_radicado/.test(e.sql)), false);
+
+    usuario.rol = 'administrador';
+    usuario.dependencia_id = null;
+    regla = 0;
+    estado = 'Recibido';
+    apertura = false;
+    assert.equal((await pedir('Enterado')).status, 200);
 });

@@ -75,6 +75,9 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
     const app = require('../server');
     const { crearSesion, revocarSesiones } = require('../auth');
     const { PDFDocument } = require('pdf-lib');
+    const pdfInformativo = await PDFDocument.create();
+    pdfInformativo.addPage();
+    const bytesInformativo = await pdfInformativo.save();
     const dependencias = [];
     for (const letra of ['A', 'B', 'C', 'Inactiva']) {
         const [resultado] = await pool.execute('INSERT INTO dependencias(nombre, activo) VALUES (?, ?)',
@@ -102,12 +105,20 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
     async function radicar({ final = false, global = false, informativo = false } = {}) {
         const numero = `TRASLADO-FICTICIO-${++secuencia}`;
         await pool.execute(
-            `INSERT INTO radicados(numero_radicado,tipo_documento,tipo_comunicacion,tiempo_de_respuesta,
+             `INSERT INTO radicados(numero_radicado,tipo_documento,tipo_comunicacion,tiempo_de_respuesta,
              remitente_nombre,remitente_documento,remitente_telefono,dependencia_destino,dependencia_destino_id,
              asunto_documento,usuario_recibe,estado,fecha_hora_recepcion,destino_todas_dependencias,requiere_respuesta)
              VALUES (?,'Solicitud','Externa','15 dias habiles','Persona ficticia','00000','0000000000',
              'Oficina ficticia A',?,'Asunto ficticio','Ventanilla ficticia',?,'2026-01-05 08:00:00',?,?)`,
-            [numero, dependencias[0], final ? 'Respondido' : 'En trámite', Number(global), informativo ? 0 : 1]);
+             [numero, dependencias[0], final ? 'Respondido' : 'En trámite', Number(global), informativo ? 0 : 1]);
+        if (informativo) {
+            const archivo = `${numero}.pdf`;
+            await fs.writeFile(path.join(uploads, archivo), bytesInformativo);
+            await pool.execute(
+                `INSERT INTO documentos_radicado(numero_radicado,nombre_archivo,ruta_archivo,tipo_mime,tamano_bytes)
+                 VALUES (?,'informativo.pdf',?,'application/pdf',?)`,
+                [numero, archivo, bytesInformativo.length]);
+        }
         if (!informativo) await pool.execute(
             `INSERT INTO radicado_terminos(numero_radicado,tipo_tramite_id,termino_legal_id,fecha_recepcion,
              termino_dias_aplicado,tipo_dias_aplicado,fundamento_legal_aplicado,fecha_limite_inicial,fecha_limite_actual)
@@ -123,6 +134,10 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         headers: { Authorization: `Bearer ${tokens[actor]}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
     });
+    const abrirInformativo = async numero => {
+        const respuesta = await pedir(0, `/uploads/${numero}.pdf`);
+        assert.equal(respuesta.status, 200, await respuesta.clone().text());
+    };
     const datosSolicitud = () => ({ clave_solicitud: randomUUID(), destino_sugerido_id: dependencias[1], motivo: 'Revisar competencia de esta oficina.' });
     const aprobar = { decision: 'aprobada', destino_id: dependencias[1], motivo: 'Esta oficina tiene la competencia.' };
     const rechazar = { decision: 'rechazada', motivo: 'La oficina actual debe continuar.' };
@@ -218,6 +233,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         for (const informativo of [false, true]) {
             const numero = await radicar({ informativo });
             const solicitud = await solicitar(numero);
+            if (informativo) await abrirInformativo(numero);
             const respuesta = informativo
                 ? await pedir(0, `/api/radicados/${numero}/estado`, { estado: 'Enterado' }, 'PUT')
                 : await responder(0, numero);
@@ -253,6 +269,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
             for (let i = 0; i < 4; i++) {
                 const numero = await radicar({ informativo });
                 const solicitud = await solicitar(numero);
+                if (informativo) await abrirInformativo(numero);
                 const [decision, finalizacion] = await Promise.all([
                     pedir(2, `/api/traslados/${solicitud.id}/decision`, aprobar),
                     informativo ? pedir(0, `/api/radicados/${numero}/estado`, { estado: 'Enterado' }, 'PUT') : responder(0, numero),

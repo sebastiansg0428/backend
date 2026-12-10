@@ -15,7 +15,7 @@ separada y no como estado.
 | BUG-CONSULTA-COLLATIONS-ESTADO | [Compatibilidad de colaciones en consulta](034-consulta-colaciones-estado.md) | completed | — | MySQL, API |
 | 036 | [Optimización de alertas en bandeja](036-optimizacion-alertas-bandeja.md) | completed | — | MySQL, API |
 | 037 | [Entrega final de radicados internos](037-entrega-final-internos.md) | completed | — | API, frontend |
-| 043 | [Cierre de trámites informativos al abrir el documento](043-tramites-informativos-enterado.md) | completed | — | API, frontend |
+| 043 | [Cierre de trámites informativos al abrir el documento](043-tramites-informativos-enterado.md) | implementing | — | API, frontend |
 | 073 | [Política de contraseñas sin espacios](073-politica-contrasenas-sin-espacios.md) | completed | — | API, frontend |
 | 079 | [Lectura de documentos para el origen interno](079-lectura-documentos-origen-interno.md) | completed | — | API, frontend |
 | 080 | [Notificación de respuesta interna por radicado](080-notificacion-respuesta-por-radicado.md) | completed | — | API, frontend |

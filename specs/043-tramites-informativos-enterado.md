@@ -1,6 +1,6 @@
 # Cierre de trámites informativos al abrir el documento
 
-**Estado:** completed
+**Estado:** implementing
 
 Relacionada con `032-entrega-final-externos.md`: cualquier global informativo,
 interno o externo, se agrupa como un solo radicado en las bandejas
@@ -19,6 +19,9 @@ seguimiento.
 
 - Los funcionarios destinatarios gestionan informativos únicamente con los
   estados `Recibido` y `Enterado`.
+- Funcionarios y otros roles no administradores no pueden confirmar
+  manualmente `Enterado`: primero debe existir evidencia de apertura correcta
+  del documento original. El administrador conserva la excepción operativa.
 - Ventanilla conserva sus permisos actuales y no recibe una autorización nueva
   para cerrar estados automáticamente.
 - Los informativos globales actualizan únicamente la asignación de la
@@ -31,10 +34,12 @@ seguimiento.
 
 1. El funcionario abre el detalle del radicado.
 2. El frontend carga el primer PDF desde `/uploads/...`.
-3. Solo después de que la descarga del PDF termina correctamente se reutiliza
+3. Solo después de que la descarga del PDF termina correctamente se registra
+   `documento_original_abierto` y se reutiliza
    `PUT /api/radicados/:numero_radicado/estado` con `estado: Enterado`.
-4. El backend valida rol, dependencia, estado y `requiere_respuesta = 0` dentro
-   de la transacción existente.
+4. El backend valida rol, dependencia, estado, evidencia de apertura y
+   `requiere_respuesta = 0` dentro de la transacción existente. El administrador
+   no requiere la evidencia de apertura.
 5. Se actualizan `estado` y `fecha_enterado`, y se registra `estado_cambiado`
    con actor, dependencia y transición.
 6. El frontend actualiza la fila, el detalle y el historial sin repetir la
@@ -50,7 +55,10 @@ presenta visualmente como:
 
 - **Trámite informativo enterado**;
 - `La dependencia destinataria abrió el documento y confirmó que quedó
-enterada.`;
+  enterada.`;
+- La dependencia se presenta como `Dependencia que confirmó Enterado`, no como
+  dependencia responsable, porque los trámites informativos no tienen
+  responsable de respuesta;
 - `Estado del radicado: Recibido → Enterado` cuando el evento no contiene los
   valores históricos; si existen, se muestran los valores reales.
 
@@ -61,6 +69,9 @@ eventos, tablas, columnas, migraciones ni endpoints nuevos.
 
 - La autorización final permanece en el backend y respeta la dependencia del
   funcionario.
+- Sin evento `documento_original_abierto`, el cambio a `Enterado` responde
+  `409` y no modifica estado ni auditoría; el administrador mantiene la
+  excepción.
 - Una segunda apertura no duplica el evento; un estado final no se reabre.
 - Las asignaciones globales usan `radicado_dependencia_id` y no modifican otras
   dependencias.
@@ -70,6 +81,9 @@ eventos, tablas, columnas, migraciones ni endpoints nuevos.
 ## Aceptación
 
 - Los funcionarios no pueden cambiar informativos a `En trámite` o `Pendiente`.
+- Los funcionarios no pueden seleccionar ni confirmar manualmente `Enterado`
+  antes de abrir el documento; la interfaz explica la condición y el backend
+  rechaza intentos directos.
 - Un PDF cargado correctamente produce `Recibido → Enterado` y trazabilidad
   verde.
 - Una falla de PDF no produce cambios de estado ni auditoría.

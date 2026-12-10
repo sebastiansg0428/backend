@@ -111,12 +111,17 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     await fs.writeFile(archivo, bytes);
     const globalNombreArchivo = `${randomUUID()}.pdf`;
     await fs.writeFile(path.join(entorno.uploads, globalNombreArchivo), bytes);
+    const informativoNombreArchivo = `${randomUUID()}.pdf`;
+    await fs.writeFile(path.join(entorno.uploads, informativoNombreArchivo), bytes);
     await pool.execute(
         `INSERT INTO documentos_radicado(numero_radicado, nombre_archivo, ruta_archivo, tipo_mime, tamano_bytes)
          VALUES (?, 'fixture.pdf', ?, 'application/pdf', ?)`, [numeros[2], nombreArchivo, bytes.length]);
     await pool.execute(
         `INSERT INTO documentos_radicado(numero_radicado, nombre_archivo, ruta_archivo, tipo_mime, tamano_bytes)
-         VALUES (?, 'global-fixture.pdf', ?, 'application/pdf', ?)`, [global, globalNombreArchivo, bytes.length]);
+          VALUES (?, 'global-fixture.pdf', ?, 'application/pdf', ?)`, [global, globalNombreArchivo, bytes.length]);
+    await pool.execute(
+        `INSERT INTO documentos_radicado(numero_radicado, nombre_archivo, ruta_archivo, tipo_mime, tamano_bytes)
+          VALUES (?, 'informativo-fixture.pdf', ?, 'application/pdf', ?)`, [numeros[6], informativoNombreArchivo, bytes.length]);
     const server = app.listen(0, '127.0.0.1');
     entorno.registrarServidor(server);
     await once(server, 'listening');
@@ -179,6 +184,7 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     assert.equal((await consulta(2, '&criticos=1')).total, 2);
     const historial = await (await solicitar(2, `/api/radicados/${numeros[2]}/historial`)).json();
     assert.ok(historial.historial.some(e => e.event_type === 'respuesta_enviada'));
+    assert.equal((await solicitar(2, `/uploads/${informativoNombreArchivo}`)).status, 200);
     const enterado = await solicitar(2, `/api/radicados/${numeros[6]}/estado`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ estado: 'Enterado' })
     });

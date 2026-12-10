@@ -29,6 +29,7 @@ test('PUT protege funcionario pendiente pero permite administrador, global y cie
     let tipoComunicacion = 'Interna';
     let dependenciaResponsable = null;
     let estado = 'Recibido';
+    let apertura = false;
     let pasos = [];
     t.mock.method(pool, 'getConnection', async () => ({
         async beginTransaction() { pasos.push('inicio'); },
@@ -46,6 +47,10 @@ test('PUT protege funcionario pendiente pero permite administrador, global y cie
             }
             if (sql.includes('SELECT rd.id, rd.estado')) return [[{ id: 7, estado,
                 dependencia_id: usuario.dependencia_id, dependencia_nombre: 'Oficina fixture' }]];
+            if (sql.includes("SELECT id FROM historial_radicado") &&
+                sql.includes("event_type = 'documento_original_abierto'")) {
+                return [apertura ? [{ id: 70 }] : []];
+            }
             if (sql.includes('SELECT id FROM solicitudes_traslado')) {
                 assert.match(sql, /FOR UPDATE/);
                 assert.deepEqual(valores, ['RAD-FIXTURE']);
@@ -99,7 +104,7 @@ test('PUT protege funcionario pendiente pero permite administrador, global y cie
     pasos = [];
     assert.equal((await pedir('En trámite')).status, 200);
     assert.equal(pasos.some(sql => sql.includes('SELECT id FROM solicitudes_traslado')), false);
-    global = false; requiere = 0; pasos = [];
+    global = false; requiere = 0; apertura = true; pasos = [];
     assert.equal((await pedir('Enterado')).status, 200);
     assert.equal(pendiente, false);
     assert.equal(estado, 'Enterado');

@@ -29,7 +29,13 @@ const SELECT = `r.*, ${TERMINO},
     rd.dependencia_id AS seguimiento_dependencia_id,
     d.nombre AS seguimiento_dependencia_nombre,
     EXISTS (SELECT 1 FROM respuestas_radicado rr
-        WHERE rr.numero_radicado = r.numero_radicado) AS respuesta_disponible`;
+        WHERE rr.numero_radicado = r.numero_radicado) AS respuesta_disponible,
+    (SELECT rr.numero_radicado_respuesta
+        FROM respuestas_radicado rr
+        WHERE rr.numero_radicado = r.numero_radicado
+          AND ((r.destino_todas_dependencias = 1 AND rr.radicado_dependencia_id = rd.id)
+            OR (r.destino_todas_dependencias = 0 AND rr.radicado_dependencia_id IS NULL))
+        ORDER BY rr.id DESC LIMIT 1) AS numero_radicado_respuesta`;
 const ORDEN = `ORDER BY COALESCE(r.fecha_hora_recepcion, r.fecha_creacion) DESC,
     r.numero_radicado DESC, COALESCE(rd.id, 0) DESC`;
 const FECHA = 'COALESCE(r.fecha_hora_recepcion, r.fecha_creacion)';
@@ -109,6 +115,9 @@ function agruparRadicados(rows) {
             grupos.set(row.numero_radicado, grupo);
         }
         const grupo = grupos.get(row.numero_radicado);
+        if (!grupo.numero_radicado_respuesta && row.numero_radicado_respuesta) {
+            grupo.numero_radicado_respuesta = row.numero_radicado_respuesta;
+        }
         if (row.radicado_dependencia_id) grupo.asignaciones.push({
             radicado_dependencia_id: row.radicado_dependencia_id,
             dependencia_id: row.seguimiento_dependencia_id,

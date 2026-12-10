@@ -65,6 +65,7 @@ function crearPlanBase() {
         ['029_fecha_real_entrega.js', '--aplicar'],
         ['030_estado_entregado.js', '--aplicar'],
         ['031_responsable_global_externo.js', '--aplicar'],
+        ['036_numero_radicado_respuesta.js', '--aplicar'],
     ]) pasos.push(cli(archivo, argumento));
 
     return pasos;

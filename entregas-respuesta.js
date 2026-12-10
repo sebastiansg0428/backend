@@ -297,19 +297,7 @@ function crearRouterEntregas(uploadDir) {
                  FROM entregas_web_ciudadano
                  WHERE numero_radicado=? AND respuesta_id=? AND anulado_en_utc IS NULL`,
                 [req.params.numero_radicado, respuesta]);
-            const [respuestaRegistrada] = await c.execute(
-                `SELECT rr.fecha_envio AS ocurrido_en_utc,u.nombre AS actor_nombre
-                 FROM respuestas_radicado rr
-                 LEFT JOIN usuarios u ON u.id=rr.usuario_id WHERE rr.id=?`,
-                [respuesta]);
             const eventosPortalNormalizados = [
-                ...(respuestaRegistrada[0] ? [{
-                    tipo: 'respuesta_registrada',
-                    ocurrido_en_utc: respuestaRegistrada[0].ocurrido_en_utc,
-                    actor_nombre: respuestaRegistrada[0].actor_nombre,
-                    canal: 'institucional',
-                    titulo: 'Respuesta institucional registrada',
-                }] : []),
                 ...publicaciones.map(evento => ({
                     ...evento, canal: 'digital_web',
                     titulo: evento.accion === 'publicada' ? 'Respuesta publicada en portal' : 'Respuesta retirada del portal',

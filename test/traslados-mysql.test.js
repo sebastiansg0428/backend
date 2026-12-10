@@ -64,6 +64,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
     await require('../migrations/026_documentos_entrega').migrarDocumentosEntrega(admin, { aplicar: true });
     await require('../migrations/029_fecha_real_entrega').migrarFechaRealEntrega(admin, { aplicar: true });
     await require('../migrations/031_responsable_global_externo').migrar(admin, { aplicar: true });
+    await require('../migrations/036_numero_radicado_respuesta').migrar(admin, { aplicar: true });
     await require('../migrations/032_portal_externo_ciudadano').migrarPortalExterno(admin, { aplicar: true });
     await require('../migrations/033_pin_cifrado_portal').migrarPinCifrado(admin, { aplicar: true });
     await require('../migrations/034_publicacion_portal_ciudadano').migrarPublicacionPortal(admin, { aplicar: true });

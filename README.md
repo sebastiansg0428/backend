@@ -71,6 +71,7 @@ este orden, deteniendote si un paso falla:
 | 029 | Fecha real de envio/entrega; aplicada y verificada en desarrollo con respaldo restaurado y ensayo aislado |
 | 030 | `node migrations\030_estado_entregado.js --inspeccionar|--aplicar|--verificar`; agrega `Entregado` al dominio compatible de `radicados.estado` |
 | 031 | `node migrations\031_responsable_global_externo.js --inspeccionar|--aplicar|--verificar` |
+| 036 | `node migrations\036_numero_radicado_respuesta.js --inspeccionar|--aplicar|--verificar` |
 
 Las migraciones SQL no son todas idempotentes y los cambios DDL pueden quedar
 confirmados aunque un paso posterior falle: no vuelvas a importar toda la

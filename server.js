@@ -22,6 +22,7 @@ const { validarClave, huellaSolicitud, buscarIntento, reservarIntento, confirmar
 const { router: trasladosRouter, cancelarTrasladoPendiente } = require('./traslados');
 const { crearRouterEntregas } = require('./entregas-respuesta');
 const { crearRouterInternas, registrarRecepcionInterna, internaIndividual } = require('./respuestas-internas');
+const { reservarNumeroRadicadoRespuesta } = require('./numeracion-radicados');
 const {
     crearAccesoPortal, crearRouterPortalPublico, crearRouterPortalAdministracion,
     crearRouterEntregasWebAdministracion, crearRouterPublicacionPortal
@@ -1548,7 +1549,8 @@ app.get('/api/radicados/:numero_radicado/respuesta', autorizarRadicado, resolver
         const { idAsignacion, dependenciaResponsable, contenidoVisible } = res.locals.consultaRespuesta;
         if (!contenidoVisible) return responderError(res, 403, 'La respuesta existe, pero su contenido solo está disponible para Ventanilla, Administrador y la dependencia responsable.');
         const [respuestas] = await pool.execute(
-            `SELECT rr.id, rr.numero_radicado, rr.contenido, rr.plantilla,
+            `SELECT rr.id, rr.numero_radicado, rr.numero_radicado_respuesta,
+                    rr.contenido, rr.plantilla,
                     rr.fecha_envio, u.nombre AS funcionario_nombre,
                     rd.dependencia_id AS seguimiento_dependencia_id,
                     pp.accion AS publicacion_portal_estado,
@@ -1859,10 +1861,17 @@ app.post(
                 await connection.rollback(); (req.files || []).forEach(eliminarArchivoSubido);
                 return responderError(res, 409, 'Ya existe una respuesta registrada para este radicado.');
             }
+            const esRespuestaExterna = String(radicados[0].tipo_comunicacion || '').trim().toLowerCase() === 'externa';
+            const numeroRadicadoRespuesta = esRespuestaExterna
+                ? await reservarNumeroRadicadoRespuesta(connection, new Date())
+                : null;
             const [resultadoRespuesta] = await connection.execute(
-                `INSERT INTO respuestas_radicado (numero_radicado, radicado_dependencia_id, contenido, plantilla, nombre_archivo, ruta_archivo, usuario_id)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-                [numeroRadicado, idAsignacion, contenido, plantilla || null, req.files?.[0]?.originalname || null,
+                `INSERT INTO respuestas_radicado
+                    (numero_radicado, numero_radicado_respuesta, radicado_dependencia_id,
+                     contenido, plantilla, nombre_archivo, ruta_archivo, usuario_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                [numeroRadicado, numeroRadicadoRespuesta, idAsignacion, contenido, plantilla || null,
+                    req.files?.[0]?.originalname || null,
                     req.files?.[0] ? `respuestas/${req.files[0].filename}` : null, req.usuario.id]
             );
             const idRespuesta = resultadoRespuesta.insertId;
@@ -1929,6 +1938,7 @@ app.post(
                 success: true,
                 estado: 'Respondido',
                 fecha_respuesta: fechaRespuesta,
+                numero_radicado_respuesta: numeroRadicadoRespuesta,
                 semaforo
             });
         } catch (error) {

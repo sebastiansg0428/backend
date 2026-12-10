@@ -11,7 +11,8 @@ const estructura = crearGuardiaEstructura(verificar);
 const fallo = (status, message) => Object.assign(new Error(message), { status });
 const internaIndividual = r => String(r.tipo_comunicacion).trim().toLowerCase() === 'interna' &&
     !Number(r.destino_todas_dependencias) && Number(r.requiere_respuesta ?? 1) !== 0;
-const SELECT = `SELECT ri.*,rr.numero_radicado,rr.contenido,rr.fecha_envio,
+const SELECT = `SELECT ri.*,rr.numero_radicado,rr.numero_radicado_respuesta,
+    rr.contenido,rr.fecha_envio,
     r.dependencia_destino_id,r.dependencia_destino,r.dependencia_remitente,
     r.estado AS radicado_estado,r.tipo_recepcion,
     r.asunto_documento,u.nombre AS funcionario_nombre,origen.activo AS origen_activo,

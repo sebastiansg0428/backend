@@ -102,7 +102,8 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
             async execute(sql, v = []) {
                 sqlLeido.push(sql);
                 if (sql.includes('SELECT numero_radicado,tipo_comunicacion')) return [[{
-                    numero_radicado: 'RAD-FIXTURE', tipo_comunicacion: 'Externa', destino_todas_dependencias: 0,
+                    numero_radicado: 'RAD-FIXTURE', tipo_comunicacion: 'Externa',
+                    destino_todas_dependencias: 0, requiere_respuesta: 1,
                 }]];
                 if (sql.includes('SELECT estado FROM radicados')) return [[{ estado }]];
                 if (sql.includes('UNIX_TIMESTAMP(fecha_envio)')) return [[{ fecha_respuesta_epoch: referenciaEpoch }]];
@@ -257,6 +258,7 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
     const historia = await (await fetch(base)).json();
     assert.equal(historia.fecha_real_disponible, true);
     assert.equal(historia.resumen, 'enviado');
+    assert.equal(historia.eventos_portal.some(evento => evento.tipo === 'respuesta_registrada'), false);
     assert.ok(sqlLeido.filter(s => s.includes('ORDER BY fecha_actuacion_utc DESC,id DESC')).length >= 2);
     rol = 'funcionario';
     assert.equal((await post(datos())).status, 403);

@@ -66,6 +66,8 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         .migrarEstadoEntregado(pool, { aplicar: true });
     await require('../migrations/031_responsable_global_externo')
         .migrar(pool, { aplicar: true });
+    await require('../migrations/036_numero_radicado_respuesta')
+        .migrar(pool, { aplicar: true });
     const resultado032 = await migrarPortalExterno(pool, { aplicar: true });
     assert.equal(resultado032.estado, 'aplicada');
     assert.ok([0, 2].includes(resultado032.cambios));

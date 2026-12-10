@@ -50,6 +50,10 @@ no ofrecen respuesta, descarga ni acuse digital.
 - La respuesta de una dependencia permanece privada en el portal hasta que
   Administrador o Ventanilla la publique expresamente. La publicación y su
   eventual retiro conservan actor, rol y fecha/hora.
+- La trazabilidad interna del portal solo incluye hitos efectivamente
+  ocurridos en el portal, como publicación, acceso, descarga y acuse. El
+  registro de la respuesta institucional permanece en el historial interno y
+  no se presenta como publicación o actividad ciudadana.
 - El ciudadano puede confirmar la recepción digital únicamente después de que
   el servidor haya entregado correctamente al menos un PDF de respuesta. Cada
   documento descargado se identifica una sola vez para la trazabilidad; no es

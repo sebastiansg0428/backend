@@ -11,18 +11,19 @@ const {
     entornoMigracion,
 } = require('../scripts/probar-migraciones-portal-aislado');
 
-test('el plan de una instalación limpia aplica 000–031 y luego 035', () => {
+test('el plan de una instalación limpia aplica 000–031, 036 y luego 035', () => {
     const plan = crearPlanLimpio();
     const archivos = plan.map(paso => paso.archivo);
-    assert.equal(archivos.length, 34);
+    assert.equal(archivos.length, 35);
     assert.equal(archivos[0], '000_base_radicados.sql');
     assert.equal(archivos[31], '031_responsable_global_externo.js');
-    assert.deepEqual(archivos.slice(32), [
+    assert.equal(archivos[32], '036_numero_radicado_respuesta.js');
+    assert.deepEqual(archivos.slice(33), [
         '035_portal_esquema_compatible.js',
         '035_portal_esquema_compatible.js',
     ]);
-    assert.equal(plan[32].argumento, '--aplicar');
-    assert.equal(plan[33].argumento, '--verificar');
+    assert.equal(plan[33].argumento, '--aplicar');
+    assert.equal(plan[34].argumento, '--verificar');
     assert.ok(!archivos.some(nombre => /^0(?:32|33|34)_/.test(nombre)));
     assert.doesNotThrow(() => validarArchivosPlan(plan));
 });
@@ -44,11 +45,12 @@ test('el plan existente prepara 000–034 y confirma el no-op de 035', () => {
     assert.doesNotThrow(() => validarArchivosPlan(plan));
 });
 
-test('el plan limpio no reutiliza ni reordena la secuencia común 000–031', () => {
+test('el plan limpio no reutiliza ni reordena la secuencia común 000–031 y 036', () => {
     const plan = crearPlanBase();
-    assert.equal(plan.length, 32);
+    assert.equal(plan.length, 33);
     assert.equal(plan[0].archivo, '000_base_radicados.sql');
-    assert.equal(plan.at(-1).archivo, '031_responsable_global_externo.js');
+    assert.equal(plan.at(-2).archivo, '031_responsable_global_externo.js');
+    assert.equal(plan.at(-1).archivo, '036_numero_radicado_respuesta.js');
     assert.ok(plan.every(paso => paso.argumento === undefined || paso.argumento === '--aplicar'));
     assert.doesNotThrow(() => validarArchivosPlan(plan));
     assert.throws(() => validarArchivosPlan([{ tipo: 'sql', archivo: '..\\package.json' }]));

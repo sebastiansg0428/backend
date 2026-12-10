@@ -23,6 +23,7 @@ separada y no como estado.
 | ARC-TRD-GESTION-DOCUMENTAL | [Propuesta arquitectónica futura: integración TRD y gestión documental](propuesta-arquitectonica-trd-gestion-documental.md) | proposed | — | Arquitectura, backend, frontend |
 | FEAT-092 | [Portal externo para ciudadano o entidad externa](092-portal-externo-ciudadano.md) | implementing | — | MySQL, API, frontend |
 | OPS-094 | [Verificación aislada de los esquemas del portal externo](094-migraciones-portal-aislado.md) | implementing | — | MySQL, CLI |
+| FEAT-RADICADO-RESPUESTA-EXTERNA | [Radicado independiente para respuestas externas](095-radicado-respuesta-externos.md) | implementing | — | API, MySQL, frontend |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

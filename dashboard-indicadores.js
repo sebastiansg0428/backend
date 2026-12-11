@@ -1,6 +1,7 @@
 const express = require('express');
 const { agregarDias, obtenerFechaLocal } = require('./semaforo');
 const { permitirRoles } = require('./auth');
+const { exportarDashboard } = require('./dashboard-exportacion');
 
 function validarFecha(valor, nombre) {
     if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
@@ -37,6 +38,41 @@ function establecerNoStore(_req, res, next) {
 
 function crearRouterDashboard({ pool }) {
     const router = express.Router();
+
+    router.get('/dashboard/opciones-exportacion', establecerNoStore, permitirRoles('administrador'), async (_req, res) => {
+        try {
+            const [dependencias] = await pool.execute(
+                'SELECT id, nombre, activo FROM dependencias ORDER BY nombre'
+            );
+            const [usuarios] = await pool.execute(
+                'SELECT id, nombre, rol FROM usuarios ORDER BY nombre'
+            );
+            return res.json({ success: true, dependencias, usuarios });
+        } catch (error) {
+            console.error('Error al consultar opciones de exportacion:', error);
+            return res.status(500).json({ success: false, message: 'No se pudieron consultar los filtros del informe.' });
+        }
+    });
+
+    router.get('/dashboard/exportar.xlsx', establecerNoStore, permitirRoles('administrador'), async (req, res) => {
+        try {
+            const archivo = await exportarDashboard({ pool, query: req.query });
+            const ahora = new Date().toISOString().slice(0, 10);
+            res.set({
+                'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition': `attachment; filename="informe_dashboard_${ahora}.xlsx"`,
+                'Content-Length': archivo.length,
+                'X-Content-Type-Options': 'nosniff'
+            });
+            return res.send(archivo);
+        } catch (error) {
+            if (error.status === 413 || error instanceof TypeError) {
+                return res.status(error.status || 400).json({ success: false, message: error.message });
+            }
+            console.error('Error al exportar el dashboard:', error);
+            return res.status(500).json({ success: false, message: 'No se pudo generar el informe Excel.' });
+        }
+    });
 
     router.get('/dashboard/indicadores', establecerNoStore, permitirRoles('administrador'), async (req, res) => {
         let opciones;

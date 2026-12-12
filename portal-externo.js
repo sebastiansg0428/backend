@@ -6,6 +6,7 @@ const path = require('node:path');
 const poolPredeterminado = require('./db');
 const { reservarIntento } = require('./limites-login');
 const { permitirRoles, crearMiddlewareAutorizarGestionRadicado } = require('./auth');
+const { esGlobalExterno, puedeVerContenidoGlobal } = require('./globales');
 const { registrarEventoRadicado } = require('./audit-log');
 
 const DURACION_TOKEN_MS = 15 * 60 * 1000;
@@ -636,13 +637,21 @@ function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones =
             const numero = normalizarRadicado(req.params.numero_radicado);
             if (!numero) throw fallo(400, 'Numero de radicado invalido.');
             const [filas] = await pool.execute(
-                `SELECT p.pin_cifrado,r.tipo_comunicacion
-                 FROM portal_accesos_radicado p
-                 JOIN radicados r ON r.numero_radicado=p.numero_radicado
-                 WHERE p.numero_radicado=? LIMIT 1`, [numero]
+                `SELECT p.pin_cifrado,r.tipo_comunicacion,r.destino_todas_dependencias,
+                        r.requiere_respuesta,r.dependencia_responsable_id
+                  FROM portal_accesos_radicado p
+                  JOIN radicados r ON r.numero_radicado=p.numero_radicado
+                  WHERE p.numero_radicado=? LIMIT 1`, [numero]
             );
             if (!filas.length || String(filas[0].tipo_comunicacion).trim().toLowerCase() !== 'externa') {
                 throw fallo(409, 'La reimpresion con QR y PIN solo aplica a radicados externos nuevos.');
+            }
+            if (esGlobalExterno(filas[0]) && !puedeVerContenidoGlobal({
+                rol: req.usuario.rol,
+                dependenciaId: req.usuario.dependencia_id,
+                responsableId: filas[0].dependencia_responsable_id,
+            })) {
+                throw fallo(403, 'El PIN de un global externo solo puede reimprimirlo la dependencia responsable.');
             }
             if (!filas[0].pin_cifrado) {
                 throw fallo(409, 'Este radicado fue creado antes de habilitar la reimpresion segura; usa su comprobante inicial.');

@@ -243,6 +243,34 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     assert.equal(estadoTrasAcuse.estado, 'Entregado');
     const [[conteoInicial]] = await pool.execute('SELECT COUNT(*) AS total FROM entregas_web_ciudadano WHERE numero_radicado=?', [numero]);
     assert.equal(Number(conteoInicial.total), 1);
+    const [registroFisicoConWeb] = await pool.execute(`INSERT INTO registros_entrega_respuesta
+        (respuesta_id,canal,resultado,destinatario,destino,fecha_actuacion_utc,observaciones,
+         actor_id,actor_nombre,clave,huella,creado_en_utc)
+        VALUES (?,'presencial','entrega_acreditada','Persona externa','Oficina de prueba',
+        '2026-12-03 12:02:00','Entrega presencial de prueba',?,?,?,REPEAT('b',64),UTC_TIMESTAMP(6))`,
+    [respuesta.insertId, actor.insertId, 'Actor portal', randomUUID()]);
+    const anulacionFisicaConWeb = await fetch(`${base}/api/radicados/${numero}/entregas/${registroFisicoConWeb.insertId}/anulacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo: 'Correccion de entrega fisica de prueba' })
+    });
+    assert.equal(anulacionFisicaConWeb.status, 200);
+    assert.equal((await anulacionFisicaConWeb.json()).estado, 'Entregado');
+    const [[estadoTrasAnulacionFisica]] = await pool.execute(
+        'SELECT estado FROM radicados WHERE numero_radicado=?', [numero]
+    );
+    assert.equal(estadoTrasAnulacionFisica.estado, 'Entregado');
+    const [[registroFisicoAnulado]] = await pool.execute(
+        'SELECT anulado_en_utc FROM registros_entrega_respuesta WHERE id=?', [registroFisicoConWeb.insertId]
+    );
+    assert.ok(registroFisicoAnulado.anulado_en_utc);
+    const reanulacionFisicaConWeb = await fetch(`${base}/api/radicados/${numero}/entregas/${registroFisicoConWeb.insertId}/anulacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo: 'Correccion de entrega fisica de prueba' })
+    });
+    assert.equal(reanulacionFisicaConWeb.status, 200);
+    assert.equal((await reanulacionFisicaConWeb.json()).estado, 'Entregado');
 
     const replay = await fetch(`${base}/api/public/portal/acuse`, {
         method: 'POST',

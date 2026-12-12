@@ -85,6 +85,7 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
     let filas = [];
     let fechas = [];
     let estado = 'Respondido';
+    let webVigente = false;
     const sqlLeido = [];
     t.mock.method(pool, 'query', async (sql, valores) => metadata(sql, valores, disponible));
     t.mock.method(pool, 'execute', async sql => {
@@ -118,6 +119,7 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
                     filas.some(f => f.id === v[0] && f.contrato !== 1) ? [{ registro_id: v[0] }] : [],
                 ];
                 if (sql.includes('FROM documentos_respuesta')) return [[]];
+                if (sql.includes('FROM entregas_web_ciudadano')) return [webVigente ? [{ id: 99 }] : []];
                 if (sql.includes("SELECT 'publicacion' AS tipo")) return [[]];
                 if (sql.includes('FROM eventos_portal_respuesta')) return [[]];
                 if (sql.includes("SELECT 'acuse' AS tipo")) return [[]];
@@ -259,6 +261,10 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
         assert.equal(response.status, 200);
         assert.equal((await response.json()).registro.fecha_real_declarada, false);
     }
+    webVigente = true;
+    estado = 'Respondido';
+    assert.equal((await post(datos())).status, 409);
+    webVigente = false;
     const historia = await (await fetch(base)).json();
     assert.equal(historia.fecha_real_disponible, true);
     assert.equal(historia.resumen, 'enviado');

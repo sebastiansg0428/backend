@@ -395,6 +395,15 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
 
         const entrega = await entregar(2, numero, entregaDatos({ resultado: 'entrega_acreditada' }), [{}]);
         assert.equal(entrega.status, 201, await entrega.clone().text());
+        const entregaBody = await entrega.json();
+        const registroEntrega = entregaBody.registro;
+        assert.equal((await pedir(1, `/api/radicados/${numero}/entregas/documentos-respuesta`)).status, 403);
+        assert.equal((await pedir(1, `/api/radicados/${numero}/entregas`)).status, 403);
+        assert.equal((await pedir(1,
+            `/api/radicados/${numero}/entregas/${registroEntrega.id}/evidencias/${registroEntrega.evidencias[0].id}`)).status, 403);
+        assert.equal((await pedir(0, `/api/radicados/${numero}/entregas/documentos-respuesta`)).status, 200);
+        assert.equal((await pedir(2,
+            `/api/radicados/${numero}/entregas/${registroEntrega.id}/evidencias/${registroEntrega.evidencias[0].id}`)).status, 200);
         const [[estadosTrasEntrega]] = await pool.execute(
             `SELECT r.estado AS estado_global,
                     MAX(CASE WHEN rd.dependencia_id=? THEN rd.estado END) AS estado_responsable,

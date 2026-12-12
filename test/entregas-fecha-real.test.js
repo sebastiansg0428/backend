@@ -88,6 +88,10 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
     const sqlLeido = [];
     t.mock.method(pool, 'query', async (sql, valores) => metadata(sql, valores, disponible));
     t.mock.method(pool, 'execute', async sql => {
+        if (sql.includes('SELECT destino_todas_dependencias')) return [[{
+            destino_todas_dependencias: 0, tipo_comunicacion: 'Externa',
+            requiere_respuesta: 1, dependencia_responsable_id: null,
+        }]];
         assert.match(sql, /SELECT r.id FROM radicados/);
         return [[{ id: 1 }]];
     });

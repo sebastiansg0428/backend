@@ -9,7 +9,14 @@ function filtroPdf(req, file, cb) {
     }
     cb(null, true);
 }
-const opcionesCargaPdf = { limits: { fileSize: 10 * 1024 * 1024, files: 5 }, fileFilter: filtroPdf };
+const opcionesCargaPdf = {
+    limits: {
+        fileSize: 10 * 1024 * 1024,
+        files: 5,
+        fieldArrayIndexLimit: 1000,
+    },
+    fileFilter: filtroPdf,
+};
 async function validarArchivoPdf(archivo) {
     if (!archivo || archivo.size < 5) return 'Uno o más archivos no contienen un PDF válido.';
     const contenido = await fs.readFile(archivo.path);

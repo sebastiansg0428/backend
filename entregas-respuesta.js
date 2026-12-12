@@ -6,6 +6,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const pool = require('./db');
 const { autorizarRadicado, permitirRoles } = require('./auth');
 const { opcionesCargaPdf, validarArchivoPdf, validarContenidoPdf } = require('./pdf-adjuntos');
+const { esGlobalConRespuesta, puedeVerContenidoGlobal } = require('./globales');
 const { registrarEventoRadicado } = require('./audit-log');
 const { revertirTrasError } = require('./transacciones');
 const { verificar: verificar026 } = require('./migrations/026_documentos_entrega');
@@ -177,6 +178,29 @@ async function documentosRespuesta(c, respuesta, uploadDir) {
     }
     return documentos;
 }
+async function autorizarContenidoGlobalEntrega(req, res, next) {
+    if (req.usuario?.rol !== 'funcionario') return next();
+    try {
+        const [radicados] = await pool.execute(
+            `SELECT destino_todas_dependencias,tipo_comunicacion,requiere_respuesta,
+                    dependencia_responsable_id
+             FROM radicados WHERE numero_radicado=? LIMIT 1`,
+            [req.params.numero_radicado]
+        );
+        const radicado = radicados[0];
+        if (!radicado) return next(fallo(404, 'Radicado no encontrado.'));
+        if (esGlobalConRespuesta(radicado) && !puedeVerContenidoGlobal({
+            rol: req.usuario.rol,
+            dependenciaId: req.usuario.dependencia_id,
+            responsableId: radicado.dependencia_responsable_id,
+        })) {
+            return next(fallo(403, 'El contenido de la entrega global solo está disponible para la dependencia responsable.'));
+        }
+        return next();
+    } catch (error) {
+        return next(error);
+    }
+}
 function crearRouterEntregas(uploadDir) {
     const router = express.Router();
     const carpeta = path.join(uploadDir, 'entregas');
@@ -192,7 +216,7 @@ function crearRouterEntregas(uploadDir) {
         }),
     }).array('archivos', 5);
     const base = '/radicados/:numero_radicado/entregas';
-    router.use(base, autorizarRadicado, async (req, res, next) => {
+    router.use(base, autorizarRadicado, autorizarContenidoGlobalEntrega, async (req, res, next) => {
         try {
             const [[estado]] = await pool.query(`SELECT COUNT(*) AS n FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('registros_entrega_respuesta','evidencias_entrega')`);

@@ -128,6 +128,21 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     );
     assert.notEqual(accesoGuardado.pin_cifrado.toString(), acceso.pin);
     assert.equal(accesoGuardado.pin_cifrado.toString().startsWith('v1.'), true);
+    const numeroGlobal = 'RAD-20261203-9005';
+    await pool.execute(`INSERT INTO radicados(numero_radicado,tipo_documento,tipo_comunicacion,
+        tiempo_de_respuesta,remitente_nombre,remitente_documento,remitente_telefono,
+        dependencia_destino,dependencia_destino_id,dependencia_responsable_id,
+        asunto_documento,usuario_recibe,estado,fecha_hora_recepcion,
+        destino_todas_dependencias,requiere_respuesta)
+        VALUES (?,'Solicitud','Externa','15 dias habiles','Persona externa','12345','0000000000',
+        'Todas las dependencias',?,?, 'Asunto global','Ventanilla de prueba','Respondido',
+        '2026-12-03 12:00:00',1,1)`,
+    [numeroGlobal, dependenciaFuncionario.insertId, dependenciaFuncionario.insertId]);
+    await pool.execute(
+        'INSERT INTO radicado_dependencias(numero_radicado,dependencia_id) VALUES (?,?),(?,?)',
+        [numeroGlobal, dependenciaFuncionario.insertId, numeroGlobal, dependenciaAjena.insertId]);
+    const accesoGlobal = await crearAccesoPortal(pool, numeroGlobal, new Date('2026-12-03T17:00:00.000Z'));
+    assert.equal(accesoGlobal.disponible, true);
     assert.equal(DURACION_TOKEN_MS, 15 * 60 * 1000);
 
     const app = require('../server');
@@ -461,6 +476,15 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionarioAjeno}` },
     });
     assert.equal(reimpresionFuncionarioAjeno.status, 404);
+    const reimpresionGlobalResponsable = await fetch(`${base}/api/public/portal/reimpresion/${numeroGlobal}`, {
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionario}` },
+    });
+    assert.equal(reimpresionGlobalResponsable.status, 200);
+    assert.equal((await reimpresionGlobalResponsable.json()).portal_pin, accesoGlobal.pin);
+    const reimpresionGlobalAjena = await fetch(`${base}/api/public/portal/reimpresion/${numeroGlobal}`, {
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionarioAjeno}` },
+    });
+    assert.equal(reimpresionGlobalAjena.status, 403);
     const [[conteoRadicado]] = await pool.execute(
         'SELECT COUNT(*) AS total FROM radicados WHERE numero_radicado=?', [numero]
     );

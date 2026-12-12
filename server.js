@@ -210,7 +210,7 @@ app.use('/uploads', autenticar, async (req, res, next) => {
                 [nombreArchivo, req.usuario.dependencia_id, nombreArchivo]
             );
             const documento = documentosOriginales[0];
-            if (documento && esGlobal(documento)) {
+            if (documento) {
                 try {
                     await fs.promises.access(rutaFisica, fs.constants.R_OK);
                 } catch (error) {

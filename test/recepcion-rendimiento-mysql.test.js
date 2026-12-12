@@ -36,6 +36,8 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
         return numero;
     }
     for (let i = 1; i <= 30; i++) await registro(i);
+    await require('../migrations/036_numero_radicado_respuesta')
+        .migrar(pool, { aplicar: true });
 
     const modulo = require('../estructura-interna');
     const crear = modulo.crearGuardiaEstructura;

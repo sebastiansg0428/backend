@@ -178,6 +178,17 @@ async function documentosRespuesta(c, respuesta, uploadDir) {
     }
     return documentos;
 }
+async function existeEntregaWebVigente(c, numeroRadicado, respuesta) {
+    try {
+        const [filas] = await c.execute(`SELECT id FROM entregas_web_ciudadano
+            WHERE numero_radicado=? AND respuesta_id=? AND anulado_en_utc IS NULL LIMIT 1`,
+        [numeroRadicado, respuesta]);
+        return filas.length > 0;
+    } catch (error) {
+        if (error.code === 'ER_NO_SUCH_TABLE') return false;
+        throw error;
+    }
+}
 async function autorizarContenidoGlobalEntrega(req, res, next) {
     if (req.usuario?.rol !== 'funcionario') return next();
     try {
@@ -413,7 +424,8 @@ function crearRouterEntregas(uploadDir) {
                 [req.params.numero_radicado]
             );
             const estadoNormalizado = String(radicadoActual?.estado || '').trim().toLowerCase();
-            if (estadoNormalizado === 'entregado') {
+            if (estadoNormalizado === 'entregado' ||
+                await existeEntregaWebVigente(c, req.params.numero_radicado, respuesta)) {
                 throw fallo(409, 'El radicado ya tiene una entrega final acreditada. Anula el registro vigente antes de registrar otra actuacion.');
             }
             if (datos.resultado === 'entrega_acreditada' && estadoNormalizado !== 'respondido') {
@@ -508,11 +520,12 @@ function crearRouterEntregas(uploadDir) {
             const [[acreditacion]] = await c.execute(`SELECT COUNT(*) AS total
                 FROM registros_entrega_respuesta
                 WHERE respuesta_id=? AND resultado='entrega_acreditada' AND anulado_en_utc IS NULL`, [respuesta]);
+            const entregaWebVigente = await existeEntregaWebVigente(c, req.params.numero_radicado, respuesta);
             const [[estadoActual]] = await c.execute(
                 'SELECT estado FROM radicados WHERE numero_radicado=? FOR UPDATE',
                 [req.params.numero_radicado]
             );
-            const estadoNuevo = Number(acreditacion.total) > 0 ? 'Entregado' : 'Respondido';
+            const estadoNuevo = Number(acreditacion.total) > 0 || entregaWebVigente ? 'Entregado' : 'Respondido';
             if (estadoActual?.estado !== estadoNuevo) {
                 await c.execute('UPDATE radicados SET estado=? WHERE numero_radicado=?',
                     [estadoNuevo, req.params.numero_radicado]);

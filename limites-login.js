@@ -4,6 +4,8 @@ const pool = require('./db');
 const { revertirTrasError } = require('./transacciones');
 
 const VENTANA_SEGUNDOS = 15 * 60;
+const DEMORA_SUAVE_MIN_MS = 250;
+const DEMORA_SUAVE_MAX_MS = 2000;
 
 function clavesLogin(email, ip) {
     const cuenta = email.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -47,17 +49,24 @@ async function reservarIntento(email, ip) {
         );
         if (rows.length !== 2) throw new Error('No se pudieron obtener ambos contadores de login.');
         let reintentarEn = 0;
+        let demoraMs = 0;
         for (const { ambito, limite } of claves) {
             const fila = rows.find(row => row.ambito === ambito);
             if (!fila) throw new Error('Falta un contador de login.');
-            if (Number(fila.expira) > Number(fila.ahora) && fila.cantidad >= limite) {
+            if (ambito === 'ip' && Number(fila.expira) > Number(fila.ahora) && fila.cantidad >= limite) {
                 reintentarEn = Math.max(reintentarEn, Number(fila.expira) - Number(fila.ahora));
+            }
+            if (ambito === 'cuenta' && Number(fila.expira) > Number(fila.ahora) && fila.cantidad >= limite) {
+                demoraMs = Math.max(demoraMs, Math.min(
+                    DEMORA_SUAVE_MAX_MS,
+                    DEMORA_SUAVE_MIN_MS * (Number(fila.cantidad) - limite + 1)
+                ));
             }
         }
         if (reintentarEn > 0) {
             reversionIntentada = true;
             await connection.rollback();
-            return { permitido: false, reintentarEn };
+            return { permitido: false, reintentarEn, demoraMs: 0 };
         }
         for (const { ambito, clave } of claves) {
             const fila = rows.find(row => row.ambito === ambito);
@@ -69,7 +78,7 @@ async function reservarIntento(email, ip) {
             );
         }
         await connection.commit();
-        return { permitido: true, reintentarEn: 0 };
+        return { permitido: true, reintentarEn: 0, demoraMs };
     } catch (error) {
         ({ connection, error } = await revertirTrasError(connection, error, reversionIntentada));
         throw error;
@@ -78,4 +87,11 @@ async function reservarIntento(email, ip) {
     }
 }
 
-module.exports = { reservarIntento, clavesLogin };
+function esperarDemora(demoraMs) {
+    const ms = Number.isFinite(Number(demoraMs))
+        ? Math.min(DEMORA_SUAVE_MAX_MS, Math.max(0, Math.floor(Number(demoraMs))))
+        : 0;
+    return ms > 0 ? new Promise(resolve => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
+module.exports = { reservarIntento, clavesLogin, esperarDemora };

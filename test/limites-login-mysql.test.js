@@ -22,8 +22,8 @@ test('MySQL comparte limites entre IPs y procesos, serializa concurrencia y cons
     const cuenta = `${prefijo}@example.test`;
     const resultados = await Promise.all(Array.from({ length: 20 }, (_, i) =>
         reservar(cuenta, `${red}:${i + 1}`)));
-    assert.equal(resultados.filter(r => r.permitido).length, 10);
-    assert.equal(resultados.filter(r => !r.permitido).length, 10);
+    assert.equal(resultados.filter(r => r.permitido).length, 20);
+    assert.equal(resultados.filter(r => r.demoraMs > 0).length, 10);
     const { stdout } = await promisify(execFile)(process.execPath, ['-e', `
         const pool = require('./db');
         require('./limites-login').reservarIntento(process.argv[1], process.argv[2])
@@ -31,7 +31,8 @@ test('MySQL comparte limites entre IPs y procesos, serializa concurrencia y cons
             .catch(e => { console.error(e); process.exitCode = 1; })
             .finally(() => pool.end());
     `, cuenta, `${red}:1`], { cwd: path.join(__dirname, '..') });
-    assert.match(stdout, /"permitido":false/);
+    assert.match(stdout, /"permitido":true/);
+    assert.match(stdout, /"demoraMs":[1-9]/);
     for (let i = 0; i < 100; i++) {
         assert.equal((await reservar(`${prefijo}-${i}@example.test`, ip)).permitido, true);
     }

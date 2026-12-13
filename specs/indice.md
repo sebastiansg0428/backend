@@ -27,6 +27,7 @@ separada y no como estado.
 | FEAT-DASHBOARD-INDICADORES | [Dashboard global de indicadores para Administrador](096-dashboard-indicadores-administrador.md) | completed | — | API, frontend |
 | SEC-097 | [Remediación de seguridad del backend, lote 1](097-remediacion-seguridad-lote-1.md) | implementing | — | API, seguridad, pruebas |
 | SEC-098 | [Remediación de seguridad del backend, lote 3](098-remediacion-seguridad-lote-3.md) | implementing | — | API, seguridad, pruebas |
+| SEC-099 | [Remediación de seguridad del backend, lote 4](099-remediacion-seguridad-lote-4.md) | implementing | — | API, seguridad, pruebas |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

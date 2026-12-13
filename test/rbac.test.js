@@ -173,6 +173,9 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
                         r.dependencia_remitente_id === dependenciaOrigenId)));
             return [encontrados];
         }
+        if (sql.includes('SELECT r.destino_todas_dependencias')) {
+            return [[{ destino_todas_dependencias: 0, radicado_dependencia_id: null }]];
+        }
         if (sql.includes('FROM historial_radicado')) return [[{ campo_modificado: 'estado' }]];
         if (sql.includes('FROM documentos_radicado WHERE numero_radicado')) return [[]];
         if (sql.includes('FROM dependencias')) return [[{ id: 2, nombre: 'Planeacion' }]];

@@ -1,7 +1,7 @@
 ---
 id: SEC-100
 title: Remediación de seguridad del backend, lote 5
-status: implementing
+status: completed
 risk: medium
 repositories:
   - backend
@@ -82,5 +82,14 @@ migración, transformación de datos ni limpieza de una base.
 - `node --check pdf-adjuntos.js`, `node --check server.js` y
   `git diff --check`: aprobados.
 
-La revisión manual de seguridad y la decisión de integración a `main` quedan
-pendientes.
+# Revisión manual
+
+El 14 de diciembre de 2026 se verificó en el entorno local, sin producción:
+
+- Una radicación nueva con PDF válido se creó correctamente.
+- Una carga con más de cinco PDF fue rechazada con el mensaje esperado.
+- Un PDF protegido con contraseña fue rechazado correctamente.
+- Los formularios normales de radicación conservaron su comportamiento.
+
+La revisión manual no modificó URLs, nombres de campos ni contratos de éxito.
+Los reportes externos de auditoría permanecieron sin cambios.

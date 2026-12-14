@@ -1,7 +1,7 @@
 ---
 id: SEC-099
 title: Remediación de seguridad del backend, lote 4
-status: implementing
+status: completed
 risk: medium
 repositories:
   - backend
@@ -68,3 +68,24 @@ dependencias, actores o actuaciones de otras dependencias.
 
 Revertir el código, las pruebas y esta spec; no requiere migraciones ni
 transformación de datos.
+
+# Revisión manual
+
+El 14 de diciembre de 2026 se verificó en entorno local con el radicado
+`RAD-20261214-0078`:
+
+- Administrador y Ventanilla recibieron las 24 asignaciones y el historial
+  completo.
+- SEDAM recibió únicamente su asignación, con `alcance: propio` y
+  `contenido_respuesta_visible: false`.
+- Planeación recibió únicamente su asignación y conservó el contenido
+  autorizado de la respuesta.
+- El historial de SEDAM mostró únicamente sus eventos; el de Planeación mostró
+  únicamente sus eventos.
+- La dependencia no responsable recibió `403` para el contenido de respuesta y
+  el resumen solo indicó que la respuesta estaba disponible.
+- Un radicado individual propio conservó `200` y su historial; un radicado
+  individual ajeno respondió `404`.
+- La paginación del historial no permitió ampliar el alcance.
+
+No se observaron datos de IP ni de sesión en las respuestas del historial.

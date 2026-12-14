@@ -12,6 +12,8 @@ const { opcionesCargaPdf } = require('../pdf-adjuntos');
 test('limita el índice numérico de arrays multipart para evitar estructuras dispersas', () => {
     assert.equal(opcionesCargaPdf.limits.fieldArrayIndexLimit, 1000);
     assert.ok(Number.isFinite(opcionesCargaPdf.limits.fieldArrayIndexLimit));
+    assert.equal(opcionesCargaPdf.limits.fields, 32);
+    assert.equal(opcionesCargaPdf.limits.parts, 40);
 });
 
 test('valida la estructura PDF en radicacion y respuestas sin alterar el almacenamiento', async t => {
@@ -130,6 +132,20 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
         assert.equal(respuesta.status, 400);
         assert.match((await respuesta.json()).message, /campos y límites/i);
         assert.equal(conexiones, conexionesAntes);
+    });
+    await t.test('rechaza exceso de campos multipart antes de iniciar la transacción', async () => {
+        const conexionesAntes = conexiones;
+        const archivosAntes = new Set(await fs.readdir(uploadDir));
+        const form = new FormData();
+        form.append('archivos', new Blob([pdfClasico], { type: 'application/pdf' }), 'adjunto.pdf');
+        for (let i = 0; i < 33; i++) form.append(`campo_${i}`, 'valor');
+        const respuesta = await fetch(url + '/api/radicados', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form
+        });
+        assert.equal(respuesta.status, 400);
+        assert.match((await respuesta.json()).message, /campos y límites/i);
+        assert.equal(conexiones, conexionesAntes);
+        assert.deepEqual([...new Set(await fs.readdir(uploadDir))].filter(nombre => !archivosAntes.has(nombre)), []);
     });
     const rutas = ['/api/radicados', '/api/radicados/RAD-PRUEBA/respuesta'];
     for (const tipoComunicacion of [null, 'Entrada']) {

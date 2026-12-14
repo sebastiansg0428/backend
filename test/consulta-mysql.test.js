@@ -130,6 +130,22 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     const solicitar = (indice, ruta, opciones = {}) => fetch(url + ruta, {
         ...opciones, headers: { ...opciones.headers, Authorization: `Bearer ${tokens[indice]}` }
     });
+    const seguimientoAdministrador = await (await solicitar(0, `/api/radicados/${global}/seguimiento-global`)).json();
+    assert.equal(seguimientoAdministrador.asignaciones.length, 2);
+    assert.equal(seguimientoAdministrador.resumen.alcance, 'global');
+    const seguimientoVentanilla = await (await solicitar(1, `/api/radicados/${global}/seguimiento-global`)).json();
+    assert.equal(seguimientoVentanilla.asignaciones.length, 2);
+    assert.equal(seguimientoVentanilla.resumen.alcance, 'global');
+    const seguimientoResponsable = await (await solicitar(3, `/api/radicados/${global}/seguimiento-global`)).json();
+    assert.equal(seguimientoResponsable.asignaciones.length, 1);
+    assert.equal(seguimientoResponsable.asignaciones[0].radicado_dependencia_id, asignaciones[1]);
+    assert.equal(seguimientoResponsable.contenido_respuesta_visible, true);
+    const seguimientoAjeno = await (await solicitar(2, `/api/radicados/${global}/seguimiento-global`)).json();
+    assert.equal(seguimientoAjeno.asignaciones.length, 1);
+    assert.equal(seguimientoAjeno.asignaciones[0].radicado_dependencia_id, asignaciones[0]);
+    assert.equal(seguimientoAjeno.resumen.alcance, 'propio');
+    assert.equal(seguimientoAjeno.contenido_respuesta_visible, false);
+    assert.equal('dependencia_responsable_id' in seguimientoAjeno.radicado, false);
     const consulta = async (indice, extra = '') => {
         const respuesta = await solicitar(indice, `/api/radicados?pagina=1&busqueda=${prefijo}${extra}`);
         assert.equal(respuesta.status, 200);
@@ -165,14 +181,28 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     assert.equal(historialPlaneacion.historial.filter(e => e.event_type === 'documento_original_abierto').length, 1);
     assert.equal((await solicitar(2, `/uploads/${globalNombreArchivo}`)).status, 200);
     const historialOtraDependencia = await (await solicitar(2, `/api/radicados/${global}/historial`)).json();
-    assert.equal(historialOtraDependencia.historial.filter(e => e.event_type === 'documento_original_abierto').length, 2);
+    assert.equal(historialOtraDependencia.historial.filter(e => e.event_type === 'documento_original_abierto').length, 1);
+    assert.ok(historialOtraDependencia.historial.every(e =>
+        e.radicado_dependencia_id === asignaciones[0]));
     const archivoAusente = `${randomUUID()}.pdf`;
     await pool.execute(
         `INSERT INTO documentos_radicado(numero_radicado, nombre_archivo, ruta_archivo, tipo_mime, tamano_bytes)
          VALUES (?, 'global-ausente.pdf', ?, 'application/pdf', ?)`, [global, archivoAusente, bytes.length]);
     assert.equal((await solicitar(3, `/uploads/${archivoAusente}`)).status, 404);
     const historialTrasFallo = await (await solicitar(3, `/api/radicados/${global}/historial`)).json();
-    assert.equal(historialTrasFallo.historial.filter(e => e.event_type === 'documento_original_abierto').length, 2);
+    assert.equal(historialTrasFallo.historial.filter(e => e.event_type === 'documento_original_abierto').length, 1);
+    assert.ok(historialTrasFallo.historial.every(e =>
+        e.radicado_dependencia_id === asignaciones[1]));
+    const historialAdministrador = await (await solicitar(0, `/api/radicados/${global}/historial`)).json();
+    assert.ok(historialAdministrador.historial.some(e =>
+        e.radicado_dependencia_id === asignaciones[0]));
+    assert.ok(historialAdministrador.historial.some(e =>
+        e.radicado_dependencia_id === asignaciones[1]));
+    const historialVentanilla = await (await solicitar(1, `/api/radicados/${global}/historial`)).json();
+    assert.ok(historialVentanilla.historial.some(e =>
+        e.radicado_dependencia_id === asignaciones[0]));
+    assert.ok(historialVentanilla.historial.some(e =>
+        e.radicado_dependencia_id === asignaciones[1]));
     const form = new FormData();
     form.append('contenido', 'Respuesta ficticia para validar la consulta.');
     form.append('archivos', new Blob([bytes], { type: 'application/pdf' }), 'respuesta-fixture.pdf');

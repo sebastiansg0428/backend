@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const poolPredeterminado = require('./db');
-const { reservarIntento } = require('./limites-login');
+const limitesLogin = require('./limites-login');
 const { permitirRoles, crearMiddlewareAutorizarGestionRadicado } = require('./auth');
 const { esGlobalExterno, puedeVerContenidoGlobal } = require('./globales');
 const { registrarEventoRadicado } = require('./audit-log');
@@ -489,7 +489,7 @@ function crearRouterPortalPublico({
     uploadDir,
     sesiones = new Map(),
     clock = () => Date.now(),
-    limitarIntento = reservarIntento,
+    limitarIntento = limitesLogin.reservarIntento,
 } = {}) {
     if (!uploadDir) throw new TypeError('uploadDir es obligatorio.');
     const router = express.Router();
@@ -512,6 +512,7 @@ function crearRouterPortalPublico({
                 res.set('Retry-After', String(limite.reintentarEn));
                 throw fallo(429, 'Demasiados intentos. Espera antes de volver a intentar.');
             }
+            await limitesLogin.esperarDemora(limite.demoraMs);
             const acceso = await obtenerAcceso(pool, numero);
             const coincide = await bcrypt.compare(pin, acceso?.pin_hash || HASH_PIN_INEXISTENTE);
             if (!acceso || Number(acceso.activo) !== 1 || !coincide) {

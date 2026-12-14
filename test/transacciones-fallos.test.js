@@ -182,7 +182,7 @@ test('limitador destruye conexion si falla rollback y no reintenta una reversion
                     if (!denegado) throw original;
                     return sql.includes('SELECT ambito') ? [[
                         { ambito: 'cuenta', cantidad: 10, expira: 2000, ahora: 1000 },
-                        { ambito: 'ip', cantidad: 0, expira: 2000, ahora: 1000 }
+                        { ambito: 'ip', cantidad: 100, expira: 2000, ahora: 1000 }
                     ]] : [{}];
                 },
                 async rollback() { eventos.push('rollback'); throw rollback; },

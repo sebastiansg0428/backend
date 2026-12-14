@@ -75,6 +75,9 @@ test('historial pagina con cursor y omite IP y sesion de la API', async t => {
     t.mock.method(pool, 'execute', async (sql, values = []) => {
         if (sql.includes('FROM usuarios u')) return [[usuario]];
         if (sql.includes('SELECT r.id FROM radicados r')) return [[{ id: 1 }]];
+        if (sql.includes('SELECT r.destino_todas_dependencias')) {
+            return [[{ destino_todas_dependencias: 0, radicado_dependencia_id: null }]];
+        }
         assert.match(sql, /FROM historial_radicado/);
         assert.match(sql, /actor_role/);
         assert.doesNotMatch(sql, /ip_address|session_id/);

@@ -1288,15 +1288,32 @@ app.get('/api/radicados/:numero_radicado/seguimiento-global', autorizarRadicado,
              WHERE r.numero_radicado = ?`, [req.params.numero_radicado]
         );
         if (!radicados.length || !radicados[0].destino_todas_dependencias) return responderError(res, 404, 'El radicado no tiene seguimiento global.');
+        const esFuncionario = req.usuario.rol === 'funcionario';
         const [asignaciones] = await pool.execute(
             `SELECT rd.id AS radicado_dependencia_id, rd.dependencia_id,
                     d.nombre AS dependencia_nombre, rd.estado,
                     rd.fecha_respuesta, rd.fecha_enterado
-             FROM radicado_dependencias rd JOIN dependencias d ON d.id = rd.dependencia_id
-             WHERE rd.numero_radicado = ? ORDER BY d.nombre`, [req.params.numero_radicado]
+              FROM radicado_dependencias rd JOIN dependencias d ON d.id = rd.dependencia_id
+              WHERE rd.numero_radicado = ?
+                AND (? IS NULL OR rd.dependencia_id = ?)
+              ORDER BY d.nombre`,
+            [req.params.numero_radicado, esFuncionario ? req.usuario.dependencia_id : null,
+                esFuncionario ? req.usuario.dependencia_id : null]
         );
-        const resumen = resumirAsignaciones(asignaciones, radicados[0]);
-        return res.json({ success: true, radicado: radicados[0], asignaciones, resumen,
+        if (esFuncionario && !asignaciones.length) {
+            return responderError(res, 404, 'Radicado no encontrado o fuera de tu dependencia.');
+        }
+        const resumen = esFuncionario
+            ? {
+                alcance: 'propio',
+                estado_global: radicados[0].estado,
+                respuesta_disponible: Boolean(Number(radicados[0].respuesta_disponible))
+            }
+            : { ...resumirAsignaciones(asignaciones, radicados[0]), alcance: 'global' };
+        const radicado = esFuncionario
+            ? (({ dependencia_responsable_id, dependencia_responsable, ...visible }) => visible)(radicados[0])
+            : radicados[0];
+        return res.json({ success: true, radicado, asignaciones, resumen,
             contenido_respuesta_visible: puedeVerContenidoGlobal({
                 rol: req.usuario.rol, dependenciaId: req.usuario.dependencia_id,
                 responsableId: radicados[0].dependencia_responsable_id
@@ -1404,15 +1421,39 @@ app.get('/api/radicados/:numero_radicado/historial', autorizarRadicado, async (r
         return responderError(res, 400, 'limite debe ser de 1 a 100 y cursor debe ser un entero positivo.');
     }
     try {
+        let radicadoDependenciaVisible = null;
+        if (req.usuario.rol === 'funcionario') {
+            const [alcance] = await pool.execute(
+                `SELECT r.destino_todas_dependencias, rd.id AS radicado_dependencia_id
+                 FROM radicados r
+                 LEFT JOIN radicado_dependencias rd
+                   ON rd.numero_radicado = r.numero_radicado
+                  AND rd.dependencia_id = ?
+                 WHERE r.numero_radicado = ?`,
+                [req.usuario.dependencia_id, req.params.numero_radicado]
+            );
+            if (!alcance.length) return responderError(res, 404, 'Radicado no encontrado o fuera de tu dependencia.');
+            if (Number(alcance[0].destino_todas_dependencias) === 1) {
+                radicadoDependenciaVisible = alcance[0].radicado_dependencia_id;
+                if (!radicadoDependenciaVisible) {
+                    return responderError(res, 404, 'Radicado no encontrado o fuera de tu dependencia.');
+                }
+            }
+        }
+        const filtroAsignacion = radicadoDependenciaVisible
+            ? ' AND h.radicado_dependencia_id = ?'
+            : '';
         const [rows] = await pool.execute(
             `SELECT id, campo_modificado, valor_anterior, valor_nuevo, usuario, motivo,
                     creado_en, event_type, actor_id, actor_name, actor_role, dependencia_id,
                     dependencia_nombre, radicado_dependencia_id, ocurrido_en_utc
-             FROM historial_radicado
+             FROM historial_radicado h
              WHERE numero_radicado = ? AND (? IS NULL OR id < ?)
+               ${filtroAsignacion}
              ORDER BY id DESC
              LIMIT ?`,
-            [req.params.numero_radicado, cursor, cursor, limite + 1]
+            [req.params.numero_radicado, cursor, cursor,
+                ...(radicadoDependenciaVisible ? [radicadoDependenciaVisible] : []), limite + 1]
         );
         const hasMore = rows.length > limite;
         const historial = hasMore ? rows.slice(0, limite) : rows;

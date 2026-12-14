@@ -269,6 +269,7 @@ router.post('/auth/login', async (req, res, next) => {
             res.set('Retry-After', String(reserva.reintentarEn));
             return errorHTTP(res, 429, 'Demasiados intentos. Espera antes de reintentar.');
         }
+        await limitesLogin.esperarDemora(reserva.demoraMs);
         const [rows] = await pool.execute(
             `SELECT u.*, d.nombre AS dependencia_nombre
              FROM usuarios u LEFT JOIN dependencias d ON d.id = u.dependencia_id

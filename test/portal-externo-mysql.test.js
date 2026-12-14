@@ -170,9 +170,9 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
 
     const tokenHeaders = { Origin: 'http://localhost:5173', Authorization: `Bearer ${autenticado.token}` };
     const { crearSesion } = require('../auth');
-    const tokenInterno = crearSesion(actor.insertId);
-    const tokenFuncionario = crearSesion(funcionario.insertId);
-    const tokenFuncionarioAjeno = crearSesion(funcionarioAjeno.insertId);
+    const tokenInterno = crearSesion(actor.insertId, 'no-utilizable');
+    const tokenFuncionario = crearSesion(funcionario.insertId, 'no-utilizable');
+    const tokenFuncionarioAjeno = crearSesion(funcionarioAjeno.insertId, 'no-utilizable');
     const intentoFuncionario = await fetch(`${base}/api/radicados/${numero}/respuesta/publicacion`, {
         method: 'POST',
         headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionario}`, 'Content-Type': 'application/json' },

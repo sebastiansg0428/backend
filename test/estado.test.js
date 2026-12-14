@@ -24,9 +24,10 @@ test('normaliza los estados usados por el frontend y el ENUM de MySQL', () => {
 test('PUT estado impide regresar a Recibido sin escrituras para ambos roles y seguimientos', async t => {
     const usuario = {
         id: 901, nombre: 'Prueba', rol: 'administrador',
-        dependencia_id: null, dependencia_nombre: 'Prueba', activo: 1
+        dependencia_id: null, dependencia_nombre: 'Prueba', activo: 1,
+        password: 'hash-de-prueba'
     };
-    const token = crearSesion(usuario.id);
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async () => [[usuario]]);
     let estadoAnterior;
@@ -71,14 +72,16 @@ test('PUT estado impide regresar a Recibido sin escrituras para ambos roles y se
 
 test('PUT estado admite estados intermedios sin fabricar respuestas', async t => {
     const usuario = {
-        id: 1, nombre: 'Admin de prueba', rol: 'administrador', dependencia_id: null, activo: 1
+        id: 1, nombre: 'Admin de prueba', rol: 'administrador', dependencia_id: null, activo: 1,
+        password: 'hash-de-prueba'
     };
-    const token = crearSesion(usuario.id);
+    const token = crearSesion(usuario.id, usuario.password);
     const funcionario = {
         id: 2, nombre: 'Funcionario de prueba', rol: 'funcionario',
-        dependencia_id: 2, dependencia_nombre: 'Planeacion', activo: 1
+        dependencia_id: 2, dependencia_nombre: 'Planeacion', activo: 1,
+        password: 'hash-de-prueba'
     };
-    const tokenFuncionario = crearSesion(funcionario.id);
+    const tokenFuncionario = crearSesion(funcionario.id, funcionario.password);
     t.after(() => revocarSesiones(usuario.id));
     t.after(() => revocarSesiones(funcionario.id));
     t.mock.method(pool, 'execute', async (sql, values) => {
@@ -191,9 +194,9 @@ test('PUT estado admite estados intermedios sin fabricar respuestas', async t =>
 test('PUT de un radicado global solo actualiza la asignación de la dependencia del funcionario', async t => {
     const funcionario = {
         id: 72, nombre: 'Funcionaria', rol: 'funcionario', dependencia_id: 7,
-        dependencia_nombre: 'Talento Humano', activo: 1
+        dependencia_nombre: 'Talento Humano', activo: 1, password: 'hash-de-prueba'
     };
-    const token = crearSesion(funcionario.id);
+    const token = crearSesion(funcionario.id, funcionario.password);
     t.after(() => revocarSesiones(funcionario.id));
     t.mock.method(pool, 'execute', async (sql, values) => {
         if (sql.includes('FROM usuarios u')) return [[funcionario]];

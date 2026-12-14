@@ -318,9 +318,10 @@ test('consulta revierte y explicita fallos de lectura y rollback', async () => {
 test('HTTP paginado valida filtros y deriva la vista de origen de la sesion', async t => {
     let usuario = {
         id: 98761, nombre: 'Fixture consulta', rol: 'funcionario',
-        dependencia_id: 3, dependencia_nombre: 'Oficina ficticia', activo: 1
+        dependencia_id: 3, dependencia_nombre: 'Oficina ficticia', activo: 1,
+        password: 'hash-de-prueba'
     };
-    const token = crearSesion(usuario.id);
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async () => [[usuario]]);
     const consultas = [];
@@ -357,11 +358,11 @@ test('HTTP paginado valida filtros y deriva la vista de origen de la sesion', as
     assert.equal(consultas.length, 4);
     assert.ok(consultas.every(({ sql }) => /dependencia_remitente_id = \?/.test(sql)));
     assert.ok(consultas.every(({ sql }) => /tipo_comunicacion.*interna/.test(sql)));
-    const adminToken = crearSesion(98762);
+    const adminToken = crearSesion(98762, 'hash-de-prueba');
     t.after(() => revocarSesiones(98762));
     usuario = {
         id: 98762, nombre: 'Fixture admin', rol: 'administrador',
-        dependencia_id: null, activo: 1
+        dependencia_id: null, activo: 1, password: 'hash-de-prueba'
     };
     const respuestaAdmin = await fetch(url + '/api/radicados?pagina=1&vista=generados', {
         headers: { Authorization: 'Bearer ' + adminToken }

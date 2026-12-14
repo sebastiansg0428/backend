@@ -28,8 +28,8 @@ test('reversion compartida conserva errores y descarta conexiones inseguras', as
 });
 
 test('rutas activas preservan limpieza y conexiones ante fallos transaccionales', async t => {
-    const usuario = { id: 957, nombre: 'Prueba transaccion', rol: 'administrador', activo: 1, dependencia_id: null };
-    const token = crearSesion(usuario.id);
+    const usuario = { id: 957, nombre: 'Prueba transaccion', rol: 'administrador', activo: 1, dependencia_id: null, password: 'hash-de-prueba' };
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     const documento = await PDFDocument.create();
     documento.addPage();
@@ -90,6 +90,9 @@ test('rutas activas preservan limpieza y conexiones ante fallos transaccionales'
                         async execute(sql, valores) {
                             eventos.push('sql');
                             if (['sql', 'rollback'].includes(escenario)) throw errorOriginal;
+                            if (sql.includes('FROM usuarios u')) {
+                                return [[{ ...usuario, dependencia_nombre: null }]];
+                            }
                             if (sql.includes('INSERT INTO radicados')) {
                                 assert.ok(valores.includes(usuario.nombre));
                                 assert.equal(valores.includes('Responsable manipulado'), false);

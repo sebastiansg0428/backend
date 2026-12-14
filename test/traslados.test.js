@@ -29,10 +29,10 @@ test('catalogo de destinos de traslado: roles, activas y errores sin ampliar cat
         { id: 8811, nombre: 'Funcionario fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Planeacion', activo: 1 },
         { id: 8812, nombre: 'Ventanilla fixture', rol: 'ventanilla', dependencia_id: null, activo: 1 },
         { id: 8813, nombre: 'Admin fixture', rol: 'administrador', dependencia_id: null, activo: 1 },
-    ];
+    ].map(u => ({ ...u, password: 'hash-de-prueba' }));
     const dependencias = [{ id: 3, nombre: 'Planeacion', activo: 1 }, { id: 4, nombre: 'SEDAM', activo: 1 },
         { id: 5, nombre: 'Inactiva', activo: 0 }];
-    const tokens = usuarios.map(u => crearSesion(u.id));
+    const tokens = usuarios.map(u => crearSesion(u.id, u.password));
     t.after(() => usuarios.forEach(u => revocarSesiones(u.id)));
     let falloCatalogo = false;
     const logs = [];
@@ -66,8 +66,8 @@ test('catalogo de destinos de traslado: roles, activas y errores sin ampliar cat
 });
 
 test('traslados: contratos HTTP, replay y rollback sin MySQL', async t => {
-    const usuario = { id: 8801, nombre: 'Actor fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Origen', activo: 1 };
-    const token = crearSesion(usuario.id);
+    const usuario = { id: 8801, nombre: 'Actor fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Origen', activo: 1, password: 'hash-de-prueba' };
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');

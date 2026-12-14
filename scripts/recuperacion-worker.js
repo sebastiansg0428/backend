@@ -46,9 +46,14 @@ async function ejecutar() {
             assert.equal(modo, 'verificar');
             fixture = JSON.parse(await fs.readFile(archivoFixture, 'utf8'));
         }
+        const hashes = new Map();
+        for (const id of fixture.usuarios) {
+            const [[usuario]] = await pool.execute('SELECT password FROM usuarios WHERE id = ?', [id]);
+            hashes.set(id, usuario.password);
+        }
         const tokens = fixture.usuarios.map(id => {
             sesiones.push(id);
-            return crearSesion(id);
+            return crearSesion(id, hashes.get(id));
         });
         const pdf = await PDFDocument.create();
         pdf.addPage();

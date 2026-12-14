@@ -7,8 +7,8 @@ const { crearSesion, revocarSesiones } = require('../auth');
 
 test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin respuesta', async t => {
     const usuario = { id: 95, nombre: 'Funcionario', rol: 'funcionario',
-        dependencia_id: 3, dependencia_nombre: 'Talento Humano', activo: 1 };
-    const token = crearSesion(usuario.id);
+        dependencia_id: 3, dependencia_nombre: 'Talento Humano', activo: 1, password: 'hash-de-prueba' };
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     let regla = 0;
     let global = false;

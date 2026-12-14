@@ -56,7 +56,7 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
     t.after(() => { migracion.verificarCobertura = cobertura; });
     const app = require('../server');
     const { crearSesion, revocarSesiones } = require('../auth');
-    const tokens = usuarios.map(id => crearSesion(id));
+    const tokens = usuarios.map(id => crearSesion(id, 'no-utilizable'));
     t.after(() => usuarios.forEach(id => revocarSesiones(id)));
     const server = app.listen(0, '127.0.0.1');
     entorno.registrarServidor(server);

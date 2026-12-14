@@ -54,7 +54,7 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
             'INSERT INTO usuarios(nombre, email, password, rol, dependencia_id, activo) VALUES (?, ?, ?, ?, ?, 1)',
             ['Usuario ficticio', `${randomUUID()}@example.test`, password, rol, dependencia]);
         usuarios.push(resultado.insertId);
-        tokens.push(crearSesion(resultado.insertId));
+        tokens.push(crearSesion(resultado.insertId, password));
     }
     const [tipoCreado] = await pool.execute(
         `INSERT INTO tipos_tramite(codigo, nombre, categoria_general, requiere_respuesta)

@@ -13,6 +13,8 @@ const opcionesCargaPdf = {
     limits: {
         fileSize: 10 * 1024 * 1024,
         files: 5,
+        fields: 32,
+        parts: 40,
         fieldArrayIndexLimit: 1000,
     },
     fileFilter: filtroPdf,

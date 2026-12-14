@@ -1,7 +1,7 @@
 ---
 id: SEC-101
 title: Remediación de seguridad del backend, lote 6
-status: implementing
+status: completed
 risk: medium
 repositories:
   - backend
@@ -121,5 +121,18 @@ Implementado en la rama `security/lote-6-sesiones` el 14 de diciembre de 2026.
 - `npm run specs:check`: 0 errores; se conservan las advertencias heredadas.
 - `git diff --check`: sin errores.
 
-Revisión manual del flujo de login, cambio de contraseña y radicación:
-pendiente.
+Revisión manual aprobada el 14 de diciembre de 2026:
+
+- La sesión normal funcionó correctamente.
+- Después de cambiar la contraseña, la sesión anterior dejó de permitir el
+  acceso y la cuenta pudo iniciar sesión con la contraseña nueva.
+- Un correo existente con contraseña incorrecta y un correo inexistente
+  mostraron el mismo mensaje público de credenciales incorrectas. La igualdad
+  exacta del trabajo bcrypt quedó cubierta por la prueba automatizada.
+- Al inactivar la cuenta de Ventanilla durante una carga con DevTools en
+  `Slow 3G`, la interfaz expulsó la sesión y no apareció un nuevo radicado en
+  la consulta administrativa. La respuesta `403` y el rollback exactos están
+  cubiertos por `test/adjuntos.test.js`; la interfaz redirigió al login antes de
+  dejar visible el JSON de error.
+- La revisión no usó una base productiva. El radicado previo
+  `RAD-20261214-0080` se conserva como evidencia y no se elimina.

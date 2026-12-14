@@ -33,7 +33,7 @@ const {
 } = require('./globales');
 const {
     router: authRouter, autenticar, permitirRoles, filtroDependencia, filtroLecturaRadicado,
-    filtroGestionRadicado, autorizarRadicado, autorizarGestionRadicado
+    filtroGestionRadicado, autorizarRadicado, autorizarGestionRadicado, revalidarCuentaParaCommit
 } = require('./auth');
 
 const app = express();
@@ -629,6 +629,14 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
         let portalAcceso = { disponible: false, pin: null };
         try {
             if (!intentoReservado) await connection.beginTransaction();
+            // La carga multipart puede tardar: revalida la cuenta dentro de la
+            // transaccion para que una revocacion durante la carga no confirme
+            // el radicado.
+            if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+                await connection.rollback();
+                archivos.forEach(eliminarArchivoSubido);
+                return responderError(res, 403, 'La cuenta fue modificada. Inicia sesion nuevamente.');
+            }
             const anoRadicacion = Number(fechaRecepcion.slice(0, 4));
             await connection.execute(
                 `INSERT INTO secuencias_radicado (ano, ultimo_numero)

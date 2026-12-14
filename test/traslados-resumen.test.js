@@ -48,8 +48,8 @@ test('API resumen exige acceso actual, no amplia comprobantes historicos ni expo
         { id: 9121, nombre: 'Fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Origen fixture', activo: 1 },
         { id: 9122, nombre: 'Fixture', rol: 'administrador', dependencia_id: null, activo: 1 },
         { id: 9123, nombre: 'Fixture', rol: 'ventanilla', dependencia_id: null, activo: 1 },
-    ];
-    const tokens = usuarios.map(u => crearSesion(u.id));
+    ].map(u => ({ ...u, password: 'hash-de-prueba' }));
+    const tokens = usuarios.map(u => crearSesion(u.id, u.password));
     t.after(() => usuarios.forEach(u => revocarSesiones(u.id)));
     let acceso = true;
     let fallo = false;

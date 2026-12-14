@@ -12,6 +12,9 @@ const ROLES = new Set(['administrador', 'ventanilla', 'funcionario']);
 const sesiones = new Map();
 const DURACION_SESION = 8 * 60 * 60 * 1000;
 const COSTO_BCRYPT = 12;
+// Hash bcrypt ficticio de costo 12: iguala el trabajo del login cuando el
+// correo no existe, sin depender de ninguna cuenta real.
+const HASH_FICTICIO = '$2b$12$EUkwkY3e9YOP5r/mkFH32O9Uj6PUGn3nKHnfLcGyKcg9pLPlt2BeG';
 const POLITICA_PASSWORD = 'Mínimo 10 caracteres; incluye una mayúscula, una minúscula, un número y un símbolo. No se permiten espacios. Máximo 72 bytes UTF-8.';
 
 function errorHTTP(res, status, message) {
@@ -45,11 +48,36 @@ async function verificarPassword(password, guardado) {
     return crypto.timingSafeEqual(calculado, Buffer.from(hash, 'hex'));
 }
 
+// Mantiene el mismo costo observable que verificarPassword cuando el correo no
+// existe, sin revelar por tiempo si la cuenta interna esta registrada.
+async function compararPasswordFicticia(password) {
+    if (typeof password !== 'string' ||
+        Buffer.byteLength(password, 'utf8') > 72 || password.includes('\0')) {
+        return false;
+    }
+    await bcrypt.compare(password, HASH_FICTICIO);
+    return false;
+}
+
+function huellaPassword(hashGuardado) {
+    return crypto.createHash('sha256').update(hashGuardado).digest('hex');
+}
+
+function huellaCoincide(sesion, hashGuardado) {
+    if (!sesion?.huellaPassword || typeof hashGuardado !== 'string') return false;
+    const vigente = huellaPassword(hashGuardado);
+    return vigente.length === sesion.huellaPassword.length &&
+        crypto.timingSafeEqual(Buffer.from(vigente), Buffer.from(sesion.huellaPassword));
+}
+
 function hashToken(token) {
     return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function crearSesion(usuarioId) {
+function crearSesion(usuarioId, hashPassword) {
+    if (typeof hashPassword !== 'string' || !hashPassword) {
+        throw new TypeError('crearSesion requiere el hash de password vigente.');
+    }
     const ahora = Date.now();
     for (const [clave, sesion] of sesiones) {
         if (sesion.expira <= ahora) sesiones.delete(clave);
@@ -57,6 +85,7 @@ function crearSesion(usuarioId) {
     const token = crypto.randomBytes(32).toString('hex');
     sesiones.set(hashToken(token), {
         usuarioId,
+        huellaPassword: huellaPassword(hashPassword),
         expira: ahora + DURACION_SESION,
         idSesion: crypto.randomUUID()
     });
@@ -80,7 +109,7 @@ async function autenticar(req, res, next) {
     try {
         const [rows] = await pool.execute(
             `SELECT u.id, u.nombre, u.email, u.rol, u.dependencia_id, u.activo,
-                    d.nombre AS dependencia_nombre
+                    u.password, d.nombre AS dependencia_nombre
              FROM usuarios u
              LEFT JOIN dependencias d ON d.id = u.dependencia_id
              WHERE u.id = ?`,
@@ -95,13 +124,33 @@ async function autenticar(req, res, next) {
             sesiones.delete(clave);
             return errorHTTP(res, 403, 'El usuario no tiene una asignacion de rol y dependencia valida.');
         }
-        req.usuario = rows[0];
+        if (!huellaCoincide(sesion, rows[0].password)) {
+            sesiones.delete(clave);
+            return errorHTTP(res, 401, 'Inicia sesion nuevamente; el token falta, es invalido o expiro.');
+        }
+        const { password: hashVigente, ...usuario } = rows[0];
+        req.usuario = usuario;
         req.claveSesion = clave;
         req.idSesion = sesion.idSesion;
         return next();
     } catch (error) {
         return next(error);
     }
+}
+
+async function revalidarCuentaParaCommit(connection, usuarioId) {
+    const [rows] = await connection.execute(
+        `SELECT u.id, u.rol, u.dependencia_id, u.activo, d.nombre AS dependencia_nombre
+         FROM usuarios u
+         LEFT JOIN dependencias d ON d.id = u.dependencia_id
+         WHERE u.id = ?
+         FOR UPDATE`,
+        [usuarioId]
+    );
+    const usuario = rows[0];
+    return Boolean(usuario && usuario.activo === 1 &&
+        configuracionUsuarioValida(usuario) &&
+        (usuario.rol !== 'funcionario' || usuario.dependencia_nombre));
 }
 
 async function asignarDependenciaARadicadosGlobales(connection, req, dependenciaId) {
@@ -277,7 +326,11 @@ router.post('/auth/login', async (req, res, next) => {
             [email.trim().toLowerCase()]
         );
         const usuario = rows[0];
-        if (!usuario || !await verificarPassword(password, usuario.password)) {
+        if (!usuario) {
+            await compararPasswordFicticia(password);
+            return errorHTTP(res, 401, 'Credenciales incorrectas.');
+        }
+        if (!await verificarPassword(password, usuario.password)) {
             return errorHTTP(res, 401, 'Credenciales incorrectas.');
         }
         if (usuario.activo !== 1) {
@@ -287,6 +340,7 @@ router.post('/auth/login', async (req, res, next) => {
         if (!configuracionUsuarioValida(usuario)) {
             return errorHTTP(res, 403, 'El usuario tiene una configuracion de rol o dependencia invalida.');
         }
+        let hashVigente = usuario.password;
         if (usuario.password.startsWith('scrypt:') &&
             Buffer.byteLength(password, 'utf8') <= 72 && !password.includes('\0')) {
             const nuevoHash = await bcrypt.hash(password, COSTO_BCRYPT);
@@ -297,9 +351,10 @@ router.post('/auth/login', async (req, res, next) => {
             if (!actualizacion.affectedRows) {
                 return errorHTTP(res, 409, 'La cuenta cambio durante el login. Inicia sesion nuevamente.');
             }
+            hashVigente = nuevoHash;
         }
         const { password: hash, ...publico } = usuario;
-        return res.json({ success: true, token: crearSesion(usuario.id), usuario: publico });
+        return res.json({ success: true, token: crearSesion(usuario.id, hashVigente), usuario: publico });
     } catch (error) {
         return next(error);
     }
@@ -510,5 +565,5 @@ module.exports = {
     router, autenticar, permitirRoles, filtroDependencia, filtroLecturaRadicado, filtroGestionRadicado, autorizarRadicado,
     autorizarGestionRadicado, crearMiddlewareAutorizarGestionRadicado,
     hashPassword, verificarPassword, passwordValido, POLITICA_PASSWORD,
-    crearSesion, revocarSesiones, datosUsuario
+    crearSesion, revocarSesiones, revalidarCuentaParaCommit, datosUsuario
 };

@@ -19,8 +19,8 @@ test('listado incluye pendiente sin duplicar filas ni depender de la pagina de t
 
 test('PUT protege funcionario pendiente pero permite administrador, global y cierre Enterado', async t => {
     const usuario = { id: 9871, nombre: 'Actor fixture', rol: 'funcionario',
-        dependencia_id: 3, dependencia_nombre: 'Oficina fixture', activo: 1 };
-    const token = crearSesion(usuario.id);
+        dependencia_id: 3, dependencia_nombre: 'Oficina fixture', activo: 1, password: 'hash-de-prueba' };
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async () => [[usuario]]);
     let pendiente = true;

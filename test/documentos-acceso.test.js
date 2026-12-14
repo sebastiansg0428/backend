@@ -15,8 +15,8 @@ test('originales globales no dependen de respuestas; cada oficina conserva priva
         { id: 953, rol: 'funcionario', dependencia_id: 2 },
         { id: 954, rol: 'funcionario', dependencia_id: 3 },
         { id: 955, rol: 'funcionario', dependencia_id: 4 }
-    ].map(u => ({ ...u, nombre: 'Prueba documental', activo: 1, dependencia_nombre: 'Oficina' }));
-    const tokens = new Map(usuarios.map(u => [u.id, crearSesion(u.id)]));
+    ].map(u => ({ ...u, nombre: 'Prueba documental', activo: 1, dependencia_nombre: 'Oficina', password: 'hash-de-prueba' }));
+    const tokens = new Map(usuarios.map(u => [u.id, crearSesion(u.id, u.password)]));
     t.after(() => usuarios.forEach(u => revocarSesiones(u.id)));
     const prefijo = randomUUID();
     const archivos = ['original', 'respuesta-a', 'respuesta-b', 'legacy-a', 'individual']

@@ -14,7 +14,7 @@ test('gestion de usuarios crea, consulta, edita, inactiva y reactiva sin borrar 
         [53, { id: 53, nombre: 'Funcionario', email: 'funcionario@example.test', rol: 'funcionario', dependencia_id: 2, activo: 1 }]
     ]);
     for (const usuario of usuarios.values()) usuario.password = await hashPassword(password);
-    const tokens = new Map([...usuarios.keys()].map(id => [id, crearSesion(id)]));
+    const tokens = new Map([...usuarios.keys()].map(id => [id, crearSesion(id, usuarios.get(id).password)]));
     t.after(() => { for (const id of usuarios.keys()) revocarSesiones(id); });
     const respuestas = [{ numero_radicado: 'RAD-P', usuario_id: 53, contenido: 'Respuesta conservada' }];
     const copiaRespuestas = structuredClone(respuestas);
@@ -44,7 +44,7 @@ test('gestion de usuarios crea, consulta, edita, inactiva y reactiva sin borrar 
                 ? [...usuarios.values()].find(u => u.email === valores[0])
                 : usuarios.get(valores[0]);
             return [usuario ? [{
-                ...(sql.includes('WHERE u.email') ? usuario : publico(usuario)),
+                ...usuario,
                 dependencia_nombre: usuario.dependencia_id === 2 ? 'Planeacion' : null
             }] : []];
         }
@@ -133,7 +133,7 @@ test('gestion de usuarios crea, consulta, edita, inactiva y reactiva sin borrar 
     assert.deepEqual((await detalle.json()).usuario, nuevo);
     const hashAnterior = usuarios.get(54).password;
     const editar = { nombre: 'Editada', email: 'editada@example.test', rol: 'ventanilla', dependencia_id: null };
-    tokens.set(54, crearSesion(54));
+    tokens.set(54, crearSesion(54, usuarios.get(54).password));
     const editada = await pedir('/usuarios/54', 51, 'PUT', editar);
     assert.equal(editada.status, 200);
     assert.equal((await editada.json()).usuario.password, undefined);
@@ -144,7 +144,7 @@ test('gestion de usuarios crea, consulta, edita, inactiva y reactiva sin borrar 
     assert.equal(await verificarPassword(passwordNueva, usuarios.get(54).password), true);
     assert.equal(await verificarPassword(password, usuarios.get(54).password), false);
 
-    const tokenAdicional = crearSesion(53);
+    const tokenAdicional = crearSesion(53, usuarios.get(53).password);
     const inactiva = await pedir('/usuarios/53/estado', 51, 'PATCH', { activo: 0 });
     assert.equal(inactiva.status, 200);
     assert.deepEqual((await inactiva.json()).usuario, { id: 53, activo: 0 });
@@ -160,7 +160,7 @@ test('gestion de usuarios crea, consulta, edita, inactiva y reactiva sin borrar 
     assert.deepEqual(await bloqueada.json(), {
         success: false, message: 'La cuenta esta inactiva. Contacta al administrador.'
     });
-    tokens.set(53, crearSesion(53));
+    tokens.set(53, crearSesion(53, usuarios.get(53).password));
     assert.equal((await pedir('/auth/me', 53)).status, 403);
     assert.equal((await pedir('/auth/me', 53)).status, 401);
     const detalleInactiva = await pedir('/usuarios/53');

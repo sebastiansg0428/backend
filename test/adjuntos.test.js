@@ -17,8 +17,8 @@ test('limita el índice numérico de arrays multipart para evitar estructuras di
 });
 
 test('valida la estructura PDF en radicacion y respuestas sin alterar el almacenamiento', async t => {
-    const usuario = { id: 91, nombre: 'Admin PDF', rol: 'administrador', dependencia_id: null, activo: 1 };
-    const token = crearSesion(usuario.id);
+    const usuario = { id: 91, nombre: 'Admin PDF', rol: 'administrador', dependencia_id: null, activo: 1, password: 'hash-de-prueba' };
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     const documento = await PDFDocument.create();
     documento.addPage();
@@ -52,6 +52,8 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
     });
     let conexiones = 0;
     let commits = 0;
+    let rollbacks = 0;
+    let cuentaRevocada = false;
     const escrituras = [];
     const termino = {
         id: 1, nombre: 'Consulta', termino_legal_id: 1,
@@ -71,9 +73,15 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
         return {
             async beginTransaction() {},
             async commit() { commits++; },
-            async rollback() {},
+            async rollback() { rollbacks++; },
             release() {},
             async execute(sql, valores) {
+                if (sql.includes('FROM usuarios u')) {
+                    return [[{
+                        id: usuario.id, rol: usuario.rol, dependencia_id: usuario.dependencia_id,
+                        activo: cuentaRevocada ? 0 : 1, dependencia_nombre: null
+                    }]];
+                }
                 if (sql.includes('SELECT rd.id, rd.dependencia_id, d.nombre')) return [[]];
                 if (sql.includes('SELECT ultimo_numero')) return [[{ ultimo_numero: 0 }]];
                 if (sql.includes('SELECT 1 FROM radicados')) return [[]];
@@ -397,6 +405,30 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
         } finally {
             Object.assign(termino, previo);
             delete termino.requiere_respuesta;
+        }
+    });
+    await t.test('no confirma la radicacion si la cuenta se revoca durante la carga multipart', async () => {
+        const anteriores = new Set(archivosPropios);
+        const escriturasAntes = escrituras.length;
+        const commitsAntes = commits;
+        const rollbacksAntes = rollbacks;
+        cuentaRevocada = true;
+        try {
+            const respuesta = await subir('/api/radicados', [pdfClasico]);
+            assert.equal(respuesta.status, 403);
+            assert.deepEqual(await respuesta.json(), {
+                success: false, message: 'La cuenta fue modificada. Inicia sesion nuevamente.'
+            });
+        } finally {
+            cuentaRevocada = false;
+        }
+        assert.equal(escrituras.length, escriturasAntes);
+        assert.equal(commits, commitsAntes);
+        assert.equal(rollbacks, rollbacksAntes + 1);
+        const nuevos = [...archivosPropios].filter(archivo => !anteriores.has(archivo));
+        assert.ok(nuevos.length > 0);
+        for (const archivo of nuevos) {
+            await assert.rejects(fs.access(archivo), { code: 'ENOENT' });
         }
     });
 });

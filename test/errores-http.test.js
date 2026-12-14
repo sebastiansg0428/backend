@@ -8,8 +8,8 @@ const app = require('../server');
 const { crearSesion, revocarSesiones } = require('../auth');
 
 test('clasifica errores de cuerpo y carga sin exponer rutas ni contenido', async t => {
-    const usuario = { id: 956, nombre: 'Prueba errores', activo: 1, rol: 'administrador', dependencia_id: null };
-    const token = crearSesion(usuario.id);
+    const usuario = { id: 956, nombre: 'Prueba errores', activo: 1, rol: 'administrador', dependencia_id: null, password: 'hash-de-prueba' };
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async sql => {
         assert.match(sql, /FROM usuarios u/);

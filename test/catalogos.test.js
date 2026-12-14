@@ -11,11 +11,11 @@ const { crearSesion, revocarSesiones } = require('../auth');
 
 test('administrador gestiona catalogos con baja logica y conserva permisos, referencias y terminos', async t => {
     const usuarios = [
-        { id: 61, nombre: 'Admin', rol: 'administrador', dependencia_id: null, activo: 1 },
-        { id: 62, nombre: 'Ventanilla', rol: 'ventanilla', dependencia_id: null, activo: 1 },
-        { id: 63, nombre: 'Funcionario', rol: 'funcionario', dependencia_id: 2, activo: 1 }
+        { id: 61, nombre: 'Admin', rol: 'administrador', dependencia_id: null, activo: 1, password: 'hash-de-prueba' },
+        { id: 62, nombre: 'Ventanilla', rol: 'ventanilla', dependencia_id: null, activo: 1, password: 'hash-de-prueba' },
+        { id: 63, nombre: 'Funcionario', rol: 'funcionario', dependencia_id: 2, activo: 1, password: 'hash-de-prueba' }
     ];
-    const tokens = usuarios.map(u => crearSesion(u.id));
+    const tokens = usuarios.map(u => crearSesion(u.id, u.password));
     t.after(() => usuarios.forEach(u => revocarSesiones(u.id)));
     let dependencias = [{ id: 2, nombre: 'Planeacion', activo: 1 }, { id: 3, nombre: 'Hacienda', activo: 0 }];
     let tipos = [{ id: 1, codigo: 'consulta', nombre: 'Consulta', categoria_general: 'consulta', orden: 4, activo: 1 }];

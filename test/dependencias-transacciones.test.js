@@ -6,8 +6,8 @@ const app = require('../server');
 const { crearSesion, revocarSesiones } = require('../auth');
 
 test('creacion y cambios de estado de dependencias son atomicos', async t => {
-    const usuario = { id: 901, nombre: 'Admin', rol: 'administrador', dependencia_id: null, activo: 1 };
-    const token = crearSesion(usuario.id);
+    const usuario = { id: 901, nombre: 'Admin', rol: 'administrador', dependencia_id: null, activo: 1, password: 'hash-de-prueba' };
+    const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');

@@ -93,7 +93,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         const [resultado] = await pool.execute(
             'INSERT INTO usuarios(nombre,email,password,rol,dependencia_id,activo) VALUES (?,?,?,?,?,1)',
             [`Actor ficticio ${rol}`, `${randomUUID()}@example.test`, 'no-es-una-clave-utilizable', rol, dependencia]);
-        tokens.push(crearSesion(resultado.insertId));
+        tokens.push(crearSesion(resultado.insertId, 'no-es-una-clave-utilizable'));
         t.after(() => revocarSesiones(resultado.insertId));
     }
     const [tipo] = await pool.execute(

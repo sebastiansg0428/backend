@@ -89,8 +89,8 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
         [14, { id: 14, nombre: 'Sin oficina', rol: 'funcionario', dependencia_id: null, activo: 1 }],
         [15, { id: 15, nombre: 'Funcionaria Hacienda', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Hacienda', activo: 1 }],
         [16, { id: 16, nombre: 'Funcionaria ajena', rol: 'funcionario', dependencia_id: 4, dependencia_nombre: 'SEDAM', activo: 1 }]
-    ]);
-    const tokens = new Map([...usuarios.keys()].map(id => [id, crearSesion(id)]));
+    ].map(([id, u]) => [id, { ...u, password: 'hash-de-prueba' }]));
+    const tokens = new Map([...usuarios.keys()].map(id => [id, crearSesion(id, 'hash-de-prueba')]));
     t.after(() => { for (const id of usuarios.keys()) revocarSesiones(id); });
     const registros = [
         { id: 1, numero_radicado: 'RAD-P', dependencia_destino_id: 2, dependencia_destino: 'Nombre historico' },
@@ -351,9 +351,9 @@ test('funcionario sin dependencia valida recibe 403 sin consultar radicados ni i
         [-1, 'Planeacion'], [1.5, 'Planeacion'], ['2', 'Planeacion'],
         [2, null], [2, ''], [999, null]
     ]) {
-        usuario = { id: 41, nombre: 'Invalido', rol: 'funcionario', dependencia_id, dependencia_nombre, activo: 1 };
+        usuario = { id: 41, nombre: 'Invalido', rol: 'funcionario', dependencia_id, dependencia_nombre, activo: 1, password: 'hash-de-prueba' };
         for (const [ruta, method] of rutas) {
-            const token = crearSesion(usuario.id);
+            const token = crearSesion(usuario.id, usuario.password);
             const respuesta = await fetch(url + ruta, {
                 method,
                 headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

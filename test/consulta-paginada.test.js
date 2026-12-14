@@ -29,9 +29,14 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
         opcionesConsulta({ pagina: '1', busqueda: "O'Neil_%", hoy: '1', tipo_comunicacion: 'sin-tipo' }), '2026-11-03');
     assert.match(filtros.base, /dependencia_destino_id = \?/);
     assert.match(filtros.filtro, /LOCATE/);
+    assert.match(filtros.filtro, /d\.nombre/);
     assert.ok(!filtros.filtro.includes("O'Neil"));
     assert.deepEqual(filtros.valoresBase, [3, 3, 3, 3]);
-    assert.deepEqual(filtros.valoresFiltro, ["O'Neil_%", "O'Neil_%", "O'Neil_%", "O'Neil_%", '2026-11-03', 'sin-tipo']);
+    assert.deepEqual(filtros.valoresFiltro, [
+        "O'Neil_%", "O'Neil_%", "O'Neil_%", "O'Neil_%",
+        "O'Neil_%", "O'Neil_%", "O'Neil_%",
+        '2026-11-03', 'sin-tipo'
+    ]);
     const enviados = construirFiltros({ rol: 'funcionario', dependencia_id: 3 },
         opcionesConsulta({ pagina: '1', vista: 'generados' }), '2026-11-03');
     assert.match(enviados.base, /tipo_comunicacion.*interna/);

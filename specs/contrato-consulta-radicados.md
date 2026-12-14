@@ -42,6 +42,9 @@ y las reglas de autorización del backend.
 - El frontend muestra carga, vacío, error y resultados sin reemplazar un error
   por resultados filtrados antiguos.
 - Las descargas pasan por la autorización del backend.
+- El filtro `busqueda` busca de forma literal y sin comodines implícitos en el
+  número de radicado, datos del remitente y nombres históricos o asignados de
+  dependencias visibles para el radicado.
 
 # Contrato de API
 
@@ -117,6 +120,7 @@ inicio de sesión.
 - Backend: `test/consulta-paginada.test.js`, `test/consulta-mysql.test.js`,
   `test/documentos-acceso.test.js`.
 - Frontend: `tests/react/ConsultaRadicados.test.jsx`, `tests/react/Api.test.js`.
+- Frontend visual: `tests/visual/consulta.visual.spec.js`.
 - Verificación: filtros, paginación, roles, dependencia, errores y archivos.
 
 # Migración, despliegue y rollback

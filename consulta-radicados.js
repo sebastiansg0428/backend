@@ -245,10 +245,18 @@ function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
     const valoresFiltro = [];
     if (opciones.busqueda) {
         // LOCATE interpreta % y _ como texto, no como comodines de SQL.
-        condiciones.push(`(${['numero_radicado', 'remitente_nombre', 'remitente_documento', 'remitente_nit']
+        condiciones.push(`(${[
+            'r.numero_radicado',
+            'r.remitente_nombre',
+            'r.remitente_documento',
+            'r.remitente_nit',
+            'r.dependencia_destino',
+            'r.dependencia_remitente',
+            'd.nombre'
+        ]
             .map(campo => `LOCATE(? COLLATE utf8mb4_unicode_ci,
-                CONVERT(COALESCE(r.${campo}, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci) > 0`).join(' OR ')})`);
-        valoresFiltro.push(...Array(4).fill(opciones.busqueda));
+                CONVERT(COALESCE(${campo}, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci) > 0`).join(' OR ')})`);
+        valoresFiltro.push(...Array(7).fill(opciones.busqueda));
     }
     if (opciones.hoy) {
         condiciones.push(`DATE(${FECHA}) = ?`);

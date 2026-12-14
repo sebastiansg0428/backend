@@ -72,6 +72,17 @@ const INDICADORES_DASHBOARD = [
     'respuestas_externas'
 ];
 const INDICADORES_SEMAFORO = new Set(['por_vencer', 'vencidos']);
+const TAMANO_LOTE_CANDIDATOS = 250;
+const MAX_CANDIDATOS_CONSULTA = 10000;
+
+class ConsultaExcesivaError extends Error {
+    constructor() {
+        super('La consulta es demasiado amplia. Aplica filtros mas especificos.');
+        this.name = 'ConsultaExcesivaError';
+        this.code = 'CONSULTA_EXCESIVA';
+        this.statusCode = 422;
+    }
+}
 
 function esAsignacionGlobalEnteradaNoResponsable(row) {
     return Boolean(row.destino_todas_dependencias && row.radicado_dependencia_id) &&
@@ -276,6 +287,30 @@ function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
     return { base, valoresBase, filtro: condiciones.join(' AND '), valoresFiltro };
 }
 
+function cursorCandidatos(row) {
+    return {
+        fecha: row.fecha_ordenamiento,
+        numero: row.numero_radicado,
+        asignacion: Number(row.radicado_dependencia_id || 0)
+    };
+}
+
+function filtroDesdeCursor(cursor) {
+    if (!cursor) return { sql: '', valores: [] };
+    return {
+        sql: `AND (
+            ${FECHA} < ?
+            OR (${FECHA} = ? AND r.numero_radicado < ?)
+            OR (${FECHA} = ? AND r.numero_radicado = ?
+                AND COALESCE(rd.id, 0) < ?)
+        )`,
+        valores: [
+            cursor.fecha, cursor.fecha, cursor.numero,
+            cursor.fecha, cursor.numero, cursor.asignacion
+        ]
+    };
+}
+
 async function consultarPagina(pool, usuario, opciones, dependenciaId = null, soloAlertas = false) {
     const ahora = new Date();
     const presentar = row => presentarRadicadoEnFecha(row, ahora);
@@ -319,26 +354,46 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         const inicio = (opciones.pagina - 1) * opciones.limite;
         const nivelIndicador = opciones.indicador === 'por_vencer'
             ? 'alerta' : opciones.indicador === 'vencidos' ? 'vencido' : null;
-        const [candidatosRows] = await connection.execute(
-            `SELECT r.numero_radicado, r.estado, r.requiere_respuesta,
-                r.destino_todas_dependencias, r.fecha_creacion, r.tiempo_de_respuesta,
-                ${TERMINO}, (${filtro}) AS coincide_filtros
-             ${FROM} WHERE ${base} AND ${candidatos}
-             ${ORDEN}`,
-            [...valoresFiltro, ...valoresBase, cuartoHabil, cuartoCalendario]);
-        for (const row of candidatosRows) {
-            if (esAsignacionGlobalEnteradaNoResponsable(row)) continue;
-            const nivel = presentarAlerta(row).semaforo.nivel;
-            if (!['alerta', 'vencido'].includes(nivel)) continue;
-            if (nivelIndicador && nivel !== nivelIndicador) continue;
-            resumen.criticos++;
-            if (!Number(row.coincide_filtros)) continue;
-            if (total >= inicio && claves.length < opciones.limite) {
-                claves.push([row.numero_radicado, row.radicado_dependencia_id || 0]);
+        let cursor = null;
+        let candidatosExaminados = 0;
+        while (true) {
+            const limiteLote = Math.min(
+                TAMANO_LOTE_CANDIDATOS,
+                MAX_CANDIDATOS_CONSULTA - candidatosExaminados + 1
+            );
+            const desdeCursor = filtroDesdeCursor(cursor);
+            const [candidatosRows] = await connection.execute(
+                `SELECT r.numero_radicado, r.estado, r.requiere_respuesta,
+                    r.destino_todas_dependencias, r.fecha_creacion,
+                    ${FECHA} AS fecha_ordenamiento, r.tiempo_de_respuesta,
+                    ${TERMINO}, (${filtro}) AS coincide_filtros
+                 ${FROM} WHERE ${base} AND ${candidatos}
+                 ${desdeCursor.sql}
+                 ${ORDEN} LIMIT ?`,
+                [
+                    ...valoresFiltro, ...valoresBase, cuartoHabil, cuartoCalendario,
+                    ...desdeCursor.valores, limiteLote
+                ]);
+            if (candidatosRows.length > MAX_CANDIDATOS_CONSULTA - candidatosExaminados) {
+                throw new ConsultaExcesivaError();
             }
-            total++;
-            if (nivel === 'alerta') porVencer++;
-            else vencidos++;
+            candidatosExaminados += candidatosRows.length;
+            for (const row of candidatosRows) {
+                if (esAsignacionGlobalEnteradaNoResponsable(row)) continue;
+                const nivel = presentarAlerta(row).semaforo.nivel;
+                if (!['alerta', 'vencido'].includes(nivel)) continue;
+                if (nivelIndicador && nivel !== nivelIndicador) continue;
+                resumen.criticos++;
+                if (!Number(row.coincide_filtros)) continue;
+                if (total >= inicio && claves.length < opciones.limite) {
+                    claves.push([row.numero_radicado, row.radicado_dependencia_id || 0]);
+                }
+                total++;
+                if (nivel === 'alerta') porVencer++;
+                else vencidos++;
+            }
+            if (candidatosRows.length < limiteLote) break;
+            cursor = cursorCandidatos(candidatosRows.at(-1));
         }
         let rows = [];
         const indicadorSemaforo = INDICADORES_SEMAFORO.has(opciones.indicador);
@@ -396,5 +451,6 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
 module.exports = {
     opcionesConsulta, construirFiltros, consultarPagina, agruparRadicados,
     presentarAlertaEnFecha, esAsignacionGlobalEnteradaNoResponsable, FROM, SELECT, ORDEN,
-    INDICADORES_DASHBOARD
+    INDICADORES_DASHBOARD, ConsultaExcesivaError,
+    TAMANO_LOTE_CANDIDATOS, MAX_CANDIDATOS_CONSULTA
 };

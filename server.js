@@ -1149,6 +1149,9 @@ app.get('/api/radicados', async (req, res) => {
         try {
             return res.json(await consultarPagina(pool, req.usuario, opciones));
         } catch (error) {
+            if (error.code === 'CONSULTA_EXCESIVA') {
+                return responderError(res, error.statusCode, error.message);
+            }
             console.error('Error al consultar pagina de radicados:', error);
             return responderError(res, 500, 'Error interno al obtener los radicados.');
         }
@@ -1352,6 +1355,9 @@ app.get('/api/alertas', async (req, res) => {
         try {
             return res.json(await consultarPagina(pool, req.usuario, opciones, dependenciaId, true));
         } catch (error) {
+            if (error.code === 'CONSULTA_EXCESIVA') {
+                return responderError(res, error.statusCode, error.message);
+            }
             console.error('Error al consultar pagina de alertas:', error);
             return responderError(res, 500, 'Error interno al consultar alertas.');
         }

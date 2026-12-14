@@ -6,7 +6,8 @@ const app = require('../server');
 const { crearSesion, revocarSesiones } = require('../auth');
 const {
     opcionesConsulta, construirFiltros, consultarPagina, presentarAlertaEnFecha,
-    esAsignacionGlobalEnteradaNoResponsable
+    esAsignacionGlobalEnteradaNoResponsable, ConsultaExcesivaError,
+    MAX_CANDIDATOS_CONSULTA
 } = require('../consulta-radicados');
 const { agregarDias, obtenerFechaLocal } = require('../semaforo');
 
@@ -111,18 +112,21 @@ test('pagina mantiene contadores globales, limita detalles y calcula alertas en 
         numero_radicado: `RAD-${String(501 - i).padStart(4, '0')}`,
         radicado_dependencia_id: null, estado: 'Recibido', requiere_respuesta: 1,
         termino_fecha_recepcion: hoy, termino_dias: 10, termino_tipo_dias: 'habiles',
-        termino_fecha_limite_actual: agregarDias(hoy, 3), coincide_filtros: 1
+        termino_fecha_limite_actual: agregarDias(hoy, 3), coincide_filtros: 1,
+        fecha_ordenamiento: '2026-11-03 00:00:00'
     }));
     const consultas = [];
     let commits = 0;
     let liberadas = 0;
+    let loteCandidato = 0;
     const connection = {
         async query() { },
         async execute(sql, valores) {
             consultas.push({ sql, valores });
             if (sql.includes('AS coincide_filtros')) {
-                assert.doesNotMatch(sql, /LIMIT 250 OFFSET/);
-                return [rows];
+                assert.match(sql, /LIMIT \?$/);
+                const inicioLote = (loteCandidato++ % 3) * 250;
+                return [rows.slice(inicioLote, inicioLote + valores.at(-1))];
             }
             if (sql.includes('COALESCE(SUM')) return [[{ total: 1000, hoy: 600 }]];
             if (sql.includes('COUNT(*)')) return [[{ total: 700 }]];
@@ -130,6 +134,7 @@ test('pagina mantiene contadores globales, limita detalles y calcula alertas en 
             return [rows.slice(25, 50)];
         },
         async commit() { commits++; },
+        destroy() { },
         release() { liberadas++; }
     };
     const fakePool = { async getConnection() { return connection; } };
@@ -149,7 +154,7 @@ test('pagina mantiene contadores globales, limita detalles y calcula alertas en 
     assert.equal(commits, 2);
     assert.equal(liberadas, 2);
     const consultasCandidatos = consultas.filter(c => c.sql.includes('AS coincide_filtros'));
-    assert.equal(consultasCandidatos.length, 2);
+    assert.equal(consultasCandidatos.length, 6);
     assert.ok(consultasCandidatos.every(c => !c.sql.includes('r.*')));
     assert.match(consultasCandidatos[0].sql,
         /NULLIF\(CONVERT\(rd\.estado USING utf8mb4\) COLLATE utf8mb4_unicode_ci, ''\)/);
@@ -202,6 +207,99 @@ test('alertas de un global externo usan el estado de la asignacion consultada', 
     assert.notEqual(resultado.alertas[0].semaforo.nivel, 'completado');
     assert.equal(resultado.por_vencer, 1);
     assert.equal(resultado.vencidos, 0);
+});
+
+test('rechaza una consulta que supera el presupuesto de candidatos', async () => {
+    let lotes = 0;
+    let rollbacks = 0;
+    const connection = {
+        async query() { },
+        async execute(sql, valores) {
+            if (sql.includes('COUNT(*) AS total')) return [[{ total: 0 }]];
+            if (!sql.includes('AS coincide_filtros')) {
+                throw new Error(`Consulta inesperada: ${sql}`);
+            }
+            const limite = valores.at(-1);
+            lotes++;
+            return [Array.from({ length: limite }, (_, indice) => ({
+                numero_radicado: `RAD-LIMITE-${lotes}-${indice}`,
+                radicado_dependencia_id: null,
+                estado: 'Recibido',
+                requiere_respuesta: 1,
+                termino_fecha_recepcion: '2026-11-03',
+                termino_dias: 10,
+                termino_tipo_dias: 'habiles',
+                termino_fecha_limite_actual: '2026-11-06',
+                fecha_ordenamiento: '2026-11-03 00:00:00',
+                coincide_filtros: 1
+            }))];
+        },
+        async rollback() { rollbacks++; },
+        release() { }
+    };
+    await assert.rejects(
+        consultarPagina(
+            { async getConnection() { return connection; } },
+            { rol: 'administrador', dependencia_id: null },
+            opcionesConsulta({ pagina: '1' })
+        ),
+        error => error instanceof ConsultaExcesivaError &&
+            error.code === 'CONSULTA_EXCESIVA' &&
+            error.statusCode === 422
+    );
+    assert.equal(lotes, Math.ceil((MAX_CANDIDATOS_CONSULTA + 1) / 250));
+    assert.equal(rollbacks, 1);
+});
+
+test('HTTP devuelve 422 cuando la consulta supera el presupuesto', async t => {
+    const usuario = {
+        id: 98763, nombre: 'Fixture limite', rol: 'administrador',
+        dependencia_id: null, activo: 1, password: 'hash-de-prueba'
+    };
+    const token = crearSesion(usuario.id, usuario.password);
+    t.after(() => revocarSesiones(usuario.id));
+    t.mock.method(pool, 'execute', async sql => {
+        assert.match(sql, /FROM usuarios u/);
+        return [[usuario]];
+    });
+    const connection = {
+        async query() { },
+        async execute(sql, valores) {
+            if (sql.includes('COALESCE(SUM')) return [[{ total: 0, hoy: 0 }]];
+            if (sql.includes('AS coincide_filtros')) {
+                const limite = valores.at(-1);
+                return [Array.from({ length: limite }, (_, indice) => ({
+                    numero_radicado: `RAD-HTTP-LIMITE-${indice}`,
+                    radicado_dependencia_id: null,
+                    estado: 'Recibido',
+                    requiere_respuesta: 1,
+                    termino_fecha_recepcion: '2026-11-03',
+                    termino_dias: 10,
+                    termino_tipo_dias: 'habiles',
+                    termino_fecha_limite_actual: '2026-11-06',
+                    fecha_ordenamiento: '2026-11-03 00:00:00',
+                    coincide_filtros: 1
+                }))];
+            }
+            throw new Error(`Consulta inesperada: ${sql}`);
+        },
+        async rollback() { },
+        release() { }
+    };
+    t.mock.method(pool, 'getConnection', async () => connection);
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
+
+    const respuesta = await fetch(
+        `http://127.0.0.1:${server.address().port}/api/radicados?pagina=1`,
+        { headers: { Authorization: `Bearer ${token}` } }
+    );
+    assert.equal(respuesta.status, 422);
+    assert.deepEqual(await respuesta.json(), {
+        success: false,
+        message: 'La consulta es demasiado amplia. Aplica filtros mas especificos.'
+    });
 });
 
 test('semaforo agrupado de global externo responde al flujo global sin alterar asignaciones', async () => {

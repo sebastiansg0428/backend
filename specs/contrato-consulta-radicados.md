@@ -45,6 +45,10 @@ y las reglas de autorización del backend.
 - El filtro `busqueda` busca de forma literal y sin comodines implícitos en el
   número de radicado, datos del remitente y nombres históricos o asignados de
   dependencias visibles para el radicado.
+- `alcance_dependencia` acepta `todos` (predeterminado), `recibidos`,
+  `enviados` o `asignados` para limitar los campos de dependencia evaluados.
+- `dependencia_busqueda_id`, cuando se envía, filtra por identificadores
+  preparados según el alcance y evita interpretar el nombre como comodín.
 
 # Contrato de API
 

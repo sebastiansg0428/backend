@@ -74,6 +74,7 @@ const INDICADORES_DASHBOARD = [
 const INDICADORES_SEMAFORO = new Set(['por_vencer', 'vencidos']);
 const TAMANO_LOTE_CANDIDATOS = 250;
 const MAX_CANDIDATOS_CONSULTA = 10000;
+const ALCANCES_DEPENDENCIA = ['todos', 'recibidos', 'enviados', 'asignados'];
 
 class ConsultaExcesivaError extends Error {
     constructor() {
@@ -123,9 +124,23 @@ function opcionesConsulta(query) {
     if (!['detallada', 'agrupada'].includes(presentacion)) {
         throw new TypeError('presentacion debe ser detallada o agrupada.');
     }
+    const alcanceDependencia = query.alcance_dependencia ?? 'todos';
+    if (!ALCANCES_DEPENDENCIA.includes(alcanceDependencia)) {
+        throw new TypeError('alcance_dependencia no es válido.');
+    }
+    const dependenciaBusqueda = query.dependencia_busqueda_id;
+    if (dependenciaBusqueda !== undefined &&
+        (typeof dependenciaBusqueda !== 'string' ||
+            !/^[1-9]\d*$/.test(dependenciaBusqueda) ||
+            !Number.isSafeInteger(Number(dependenciaBusqueda)))) {
+        throw new TypeError('dependencia_busqueda_id debe ser un entero positivo.');
+    }
     const resultado = { pagina, limite, busqueda: busqueda.trim(), clase,
         hoy: booleano('hoy'), criticos: booleano('criticos'), vista,
-        ...(query.presentacion !== undefined ? { presentacion } : {}) };
+        ...(query.presentacion !== undefined ? { presentacion } : {}),
+        alcance_dependencia: alcanceDependencia,
+        ...(dependenciaBusqueda !== undefined
+            ? { dependencia_busqueda_id: Number(dependenciaBusqueda) } : {}) };
     if (query.indicador !== undefined) {
         if (typeof query.indicador !== 'string' ||
             !INDICADORES_DASHBOARD.includes(query.indicador)) {
@@ -243,20 +258,34 @@ function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
     }
     const condiciones = ['1 = 1'];
     const valoresFiltro = [];
-    if (opciones.busqueda) {
+    const camposDependencia = {
+        todos: ['r.dependencia_destino', 'r.dependencia_remitente', 'd.nombre'],
+        recibidos: ['r.dependencia_destino', 'd.nombre'],
+        enviados: ['r.dependencia_remitente'],
+        asignados: ['d.nombre']
+    }[opciones.alcance_dependencia || 'todos'];
+    const camposBusqueda = [
+        'r.numero_radicado',
+        'r.remitente_nombre',
+        'r.remitente_documento',
+        'r.remitente_nit',
+        ...camposDependencia
+    ];
+    if (opciones.dependencia_busqueda_id) {
+        const camposId = {
+            todos: ['r.dependencia_destino_id', 'r.dependencia_remitente_id', 'rd.dependencia_id'],
+            recibidos: ['r.dependencia_destino_id', 'rd.dependencia_id'],
+            enviados: ['r.dependencia_remitente_id'],
+            asignados: ['rd.dependencia_id']
+        }[opciones.alcance_dependencia || 'todos'];
+        condiciones.push(`(${camposId.map(campo => `${campo} = ?`).join(' OR ')})`);
+        valoresFiltro.push(...Array(camposId.length).fill(opciones.dependencia_busqueda_id));
+    } else if (opciones.busqueda) {
         // LOCATE interpreta % y _ como texto, no como comodines de SQL.
-        condiciones.push(`(${[
-            'r.numero_radicado',
-            'r.remitente_nombre',
-            'r.remitente_documento',
-            'r.remitente_nit',
-            'r.dependencia_destino',
-            'r.dependencia_remitente',
-            'd.nombre'
-        ]
+        condiciones.push(`(${camposBusqueda
             .map(campo => `LOCATE(? COLLATE utf8mb4_unicode_ci,
                 CONVERT(COALESCE(${campo}, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci) > 0`).join(' OR ')})`);
-        valoresFiltro.push(...Array(7).fill(opciones.busqueda));
+        valoresFiltro.push(...Array(camposBusqueda.length).fill(opciones.busqueda));
     }
     if (opciones.hoy) {
         condiciones.push(`DATE(${FECHA}) = ?`);

@@ -14,13 +14,16 @@ const { agregarDias, obtenerFechaLocal } = require('../semaforo');
 test('consulta valida limites y filtros sin aceptar arreglos ni comodines implicitos', () => {
     assert.deepEqual(opcionesConsulta({ pagina: '1' }), {
         pagina: 1, limite: 25, busqueda: '', clase: '', hoy: false, criticos: false,
-        vista: 'recibidos'
+        vista: 'recibidos', alcance_dependencia: 'todos'
     });
     for (const query of [
         { pagina: '0' }, { pagina: ['1'] }, { pagina: '1', limite: '101' },
         { pagina: '1', criticos: 'true' }, { pagina: '1', hoy: ['1'] },
         { pagina: '1', busqueda: ['texto'] }, { pagina: '1', busqueda: 'x'.repeat(151) },
         { pagina: '1', tipo_comunicacion: 'inventado' }, { pagina: '1', vista: 'otra' },
+        { pagina: '1', alcance_dependencia: 'otra' },
+        { pagina: '1', dependencia_busqueda_id: '0' },
+        { pagina: '1', dependencia_busqueda_id: 'abc' },
         { pagina: '1', indicador: 'inventado' },
         { pagina: '1', desde: '2026-12-11', hasta: '2026-12-10' },
         { pagina: '1', desde: '10-12-2026' }
@@ -46,6 +49,16 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
     const enviadosSedam = construirFiltros({ rol: 'funcionario', dependencia_id: 4 },
         opcionesConsulta({ pagina: '1', vista: 'generados' }), '2026-11-03');
     assert.deepEqual(enviadosSedam.valoresBase, [4, 4, 4]);
+
+    const enviadosPorDependencia = construirFiltros({ rol: 'administrador', dependencia_id: null },
+        opcionesConsulta({
+            pagina: '1', busqueda: 'Planeacion', alcance_dependencia: 'enviados',
+            dependencia_busqueda_id: '4'
+        }), '2026-11-03');
+    assert.match(enviadosPorDependencia.filtro, /r\.dependencia_remitente_id = \?/);
+    assert.doesNotMatch(enviadosPorDependencia.filtro, /r\.dependencia_destino_id = \?/);
+    assert.doesNotMatch(enviadosPorDependencia.filtro, /LOCATE/);
+    assert.deepEqual(enviadosPorDependencia.valoresFiltro, [4]);
 });
 
 test('consulta aplica indicador y periodo enviados desde el dashboard', () => {

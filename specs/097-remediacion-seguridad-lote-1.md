@@ -1,7 +1,7 @@
 ---
 id: SEC-097
 title: Remediación de seguridad del backend, lote 1
-status: implementing
+status: completed
 risk: high
 repositories:
   - backend
@@ -67,18 +67,26 @@ autorización; no requiere migración ni transformación de datos.
 
 # Evidencia de ejecución
 
-- `npm test`: 309 aprobadas, 12 omitidas, 0 fallidas.
+- `npm test`: 319 aprobadas, 13 omitidas, 0 fallidas.
 - `npm run test:loopback`: aprobado en `127.0.0.1` con servidor temporal.
-- Prueba MySQL aislada del portal: aprobada; incluye reimpresión permitida para
-  la dependencia responsable y bloqueada para la dependencia ajena.
-- Prueba MySQL aislada de traslados: el escenario nuevo de contenido global
-  aprobó documentos de respuesta, historial, evidencias y acceso responsable.
-- `npm run test:mysql`: 48 aprobadas y 10 fallidas. Los fallos restantes están
-  en fixtures/rutas de consulta, recepción interna y escenarios anteriores de
-  traslados `Enterado`; no modifican los archivos ni los escenarios de este
-  lote.
-- `npm run specs:check`, `node --check` y `git diff --check`: aprobados. El
-  índice conserva advertencias legacy existentes.
+- `npm run test:mysql`: 59 aprobadas, 0 omitidas y 0 fallidas en bases
+  temporales aisladas.
+- `node --check auth.js`, `node --check entregas-respuesta.js`,
+  `node --check portal-externo.js` y `node --check server.js`: aprobados.
+- `npm run specs:check` y `git diff --check`: aprobados. El índice conserva
+  advertencias legacy existentes.
 
-La spec permanece en `implementing` hasta completar la revisión humana de
-seguridad y resolver o registrar formalmente los fallos MySQL fuera de alcance.
+## Revisión manual
+
+- Administrador con `RAD-20261209-0070`: conserva el acceso administrativo.
+- Funcionario de Talento Humano, dependencia responsable del radicado:
+  conserva el acceso permitido al contenido de entrega y al PIN.
+- Funcionario de Planeación, dependencia no responsable:
+  la interfaz muestra el contenido de respuesta como reservado y no permite
+  acceder al PIN. La captura también muestra solicitudes exitosas al
+  `/historial` general y al `/documentos` original; esas rutas forman parte del
+  seguimiento e historial global general, excluidos expresamente de este lote.
+- Ventanilla: conserva el acceso administrativo, igual que Administrador.
+
+La implementación, las pruebas automatizadas y la revisión manual de seguridad
+quedan completadas.

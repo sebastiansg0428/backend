@@ -17,8 +17,8 @@ const PDF_REGEX = /^respuestas\/[a-zA-Z0-9._-]+\.pdf$/i;
 const UUID_V4_REGEX = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const PIN_CIFRADO_VERSION = 'v1';
 const PIN_CIFRADO_ENV = 'PORTAL_PIN_ENCRYPTION_KEY';
-// Hash valido usado solo para que un PIN inexistente no omita la comparacion bcrypt.
-const HASH_PIN_INEXISTENTE = '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
+// Hash ficticio de costo 12: iguala el trabajo del PIN cuando el radicado no existe.
+const HASH_PIN_INEXISTENTE = '$2b$12$N4M9z53uHSPz.YqZAp5MSesbl2JTAPotlILwAJNzQkvFdstJEXMbK';
 
 const fallo = (status, message) => Object.assign(new Error(message), { status });
 

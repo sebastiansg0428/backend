@@ -1,7 +1,7 @@
 ---
 id: SEC-098
 title: Remediación de seguridad del backend, lote 3
-status: implementing
+status: completed
 risk: medium
 repositories:
   - backend
@@ -58,6 +58,42 @@ intentos.
 - `node --check` de los archivos modificados.
 - `npm test`, `npm run test:mysql`, `npm run test:loopback` y
   `npm run specs:check`.
+
+## Evidencia de ejecución
+
+- La implementación existente en `limites-login.js`, `auth.js` y
+  `portal-externo.js` conserva el límite IP fuerte, aplica la demora suave
+  después del commit de la reserva y antes de consultar o comparar la
+  credencial.
+- `test/limites-login.test.js`: cobertura unitaria de límites, `429`,
+  `Retry-After`, recuperación de errores y orden de la demora tanto para login
+  interno como para acceso PIN del portal.
+- `npm test`: 320 aprobadas, 13 omitidas y 0 fallidas.
+- `npm run test:mysql`: 59 aprobadas, 0 omitidas y 0 fallidas en bases
+  temporales aisladas; incluye concurrencia, ventanas y límite IP.
+- `npm run test:loopback`: aprobado en `127.0.0.1`.
+- `node --check limites-login.js`, `node --check auth.js` y
+  `node --check portal-externo.js`: aprobados.
+- `npm run specs:check` y `git diff --check`: aprobados; permanecen únicamente
+  advertencias legacy del índice general.
+
+La spec permanece en `implementing` hasta completar la revisión manual de
+login interno y acceso PIN del portal.
+
+## Revisión manual parcial
+
+- Login interno: las capturas muestran varios `401` con demoras progresivas
+  cercanas al máximo de 2 segundos y posteriormente `429 Too Many Requests`.
+- La respuesta `429` expone `Retry-After`, visible en las herramientas de red.
+- El intento posterior con el usuario Administrador fue bloqueado por el límite
+  de la misma IP; no debe interpretarse como una falla de las credenciales.
+- Acceso PIN del portal: las solicitudes con PIN ficticio devolvieron `401`
+  hasta que la IP alcanzó su límite; posteriormente devolvieron `429` con
+  `Retry-After: 768`. El bloqueo apareció en el intento 89 porque la misma IP
+  ya tenía intentos acumulados de la prueba anterior.
+
+La implementación, las pruebas automatizadas y la revisión manual quedan
+completadas.
 
 # Rollback
 

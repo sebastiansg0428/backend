@@ -25,12 +25,13 @@ separada y no como estado.
 | OPS-094 | [Verificación aislada de los esquemas del portal externo](094-migraciones-portal-aislado.md) | implementing | — | MySQL, CLI |
 | FEAT-RADICADO-RESPUESTA-EXTERNA | [Radicado independiente para respuestas externas](095-radicado-respuesta-externos.md) | implementing | — | API, MySQL, frontend |
 | FEAT-DASHBOARD-INDICADORES | [Dashboard global de indicadores para Administrador](096-dashboard-indicadores-administrador.md) | completed | — | API, frontend |
-| SEC-097 | [Remediación de seguridad del backend, lote 1](097-remediacion-seguridad-lote-1.md) | implementing | — | API, seguridad, pruebas |
-| SEC-098 | [Remediación de seguridad del backend, lote 3](098-remediacion-seguridad-lote-3.md) | implementing | — | API, seguridad, pruebas |
+| SEC-097 | [Remediación de seguridad del backend, lote 1](097-remediacion-seguridad-lote-1.md) | completed | — | API, seguridad, pruebas |
+| SEC-098 | [Remediación de seguridad del backend, lote 3](098-remediacion-seguridad-lote-3.md) | completed | — | API, seguridad, pruebas |
 | SEC-099 | [Remediación de seguridad del backend, lote 4](099-remediacion-seguridad-lote-4.md) | completed | — | API, seguridad, pruebas |
 | SEC-100 | [Remediación de seguridad del backend, lote 5](100-remediacion-seguridad-lote-5.md) | completed | — | API, seguridad, pruebas |
 | SEC-101 | [Remediación de seguridad del backend, lote 6](101-remediacion-seguridad-lote-6.md) | completed | — | API, seguridad, pruebas |
 | SEC-103 | [Remediación de seguridad del backend, lote 8](103-remediacion-seguridad-lote-8.md) | completed | — | API, seguridad, pruebas |
+| SEC-105 | [Remediación de seguridad del portal, costo uniforme del PIN](105-remediacion-seguridad-tiempo-pin.md) | completed | — | API, seguridad, pruebas |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

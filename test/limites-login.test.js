@@ -1,9 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const express = require('express');
+const bcrypt = require('bcrypt');
 const pool = require('../db');
 const limites = require('../limites-login');
 const app = require('../server');
+const { crearRouterPortalPublico } = require('../portal-externo');
 
 test('normaliza cuenta e IPv4 mapeada y no guarda emails ni IPs en las claves', () => {
     assert.deepEqual(limites.clavesLogin(' ÁNA@example.test ', '::ffff:192.0.2.1'),
@@ -131,4 +134,71 @@ test('HTTP aplica la demora suave antes de consultar credenciales', async t => {
     });
     assert.equal(respuesta.status, 401);
     assert.deepEqual(orden, ['demora:250', 'credenciales']);
+});
+
+test('el acceso PIN del portal aplica la demora antes de consultar el acceso', async t => {
+    const orden = [];
+    const poolPortal = {
+        async execute(sql) {
+            orden.push(sql.includes('portal_accesos_radicado') ? 'credenciales' : 'consulta');
+            return [[]];
+        }
+    };
+    const router = crearRouterPortalPublico({
+        pool: poolPortal,
+        uploadDir: process.cwd(),
+        limitarIntento: async () => {
+            orden.push('reserva');
+            return { permitido: true, reintentarEn: 0, demoraMs: 250 };
+        }
+    });
+    t.mock.method(limites, 'esperarDemora', async demora => {
+        orden.push(`demora:${demora}`);
+    });
+    t.mock.method(bcrypt, 'compare', async () => false);
+    const servidorApp = express();
+    servidorApp.use(express.json());
+    servidorApp.use('/api/public/portal', router);
+    const servidor = servidorApp.listen(0, '127.0.0.1');
+    await once(servidor, 'listening');
+    t.after(() => new Promise((resolve, reject) =>
+        servidor.close(error => error ? reject(error) : resolve())));
+
+    const respuesta = await fetch(`http://127.0.0.1:${servidor.address().port}/api/public/portal/acceso`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ numero_radicado: 'RAD-20261209-0070', pin: '12345678' })
+    });
+    assert.equal(respuesta.status, 401);
+    assert.deepEqual(orden, ['reserva', 'demora:250', 'credenciales']);
+});
+
+test('el portal usa un hash ficticio bcrypt de costo 12 si el radicado no existe', async t => {
+    const poolPortal = {
+        async execute() {
+            return [[]];
+        }
+    };
+    const router = crearRouterPortalPublico({
+        pool: poolPortal,
+        uploadDir: process.cwd(),
+        limitarIntento: async () => ({ permitido: true, reintentarEn: 0, demoraMs: 0 })
+    });
+    t.mock.method(bcrypt, 'compare', async () => false);
+    const servidorApp = express();
+    servidorApp.use(express.json());
+    servidorApp.use('/api/public/portal', router);
+    const servidor = servidorApp.listen(0, '127.0.0.1');
+    await once(servidor, 'listening');
+    t.after(() => new Promise((resolve, reject) =>
+        servidor.close(error => error ? reject(error) : resolve())));
+
+    const respuesta = await fetch(`http://127.0.0.1:${servidor.address().port}/api/public/portal/acceso`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ numero_radicado: 'RAD-20990101-0001', pin: '12345678' })
+    });
+    assert.equal(respuesta.status, 401);
+    assert.equal(bcrypt.compare.mock.callCount(), 1);
+    assert.match(bcrypt.compare.mock.calls[0].arguments[1], /^\$2b\$12\$/);
 });

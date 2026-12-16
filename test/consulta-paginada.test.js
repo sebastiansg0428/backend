@@ -7,7 +7,7 @@ const { crearSesion, revocarSesiones } = require('../auth');
 const {
     opcionesConsulta, construirFiltros, consultarPagina, presentarAlertaEnFecha,
     esAsignacionGlobalEnteradaNoResponsable, ConsultaExcesivaError,
-    MAX_CANDIDATOS_CONSULTA
+    MAX_CANDIDATOS_CONSULTA, validarAlcanceDependencia
 } = require('../consulta-radicados');
 const { agregarDias, obtenerFechaLocal } = require('../semaforo');
 
@@ -32,14 +32,25 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
         opcionesConsulta({ pagina: '1', busqueda: "O'Neil_%", hoy: '1', tipo_comunicacion: 'sin-tipo' }), '2026-11-03');
     assert.match(filtros.base, /dependencia_destino_id = \?/);
     assert.match(filtros.filtro, /LOCATE/);
-    assert.match(filtros.filtro, /d\.nombre/);
+    assert.doesNotMatch(filtros.filtro, /d\.nombre/);
     assert.ok(!filtros.filtro.includes("O'Neil"));
     assert.deepEqual(filtros.valoresBase, [3, 3, 3, 3]);
     assert.deepEqual(filtros.valoresFiltro, [
         "O'Neil_%", "O'Neil_%", "O'Neil_%", "O'Neil_%",
-        "O'Neil_%", "O'Neil_%", "O'Neil_%",
         '2026-11-03', 'sin-tipo'
     ]);
+    assert.equal(validarAlcanceDependencia(
+        { rol: 'funcionario', dependencia_id: 3 },
+        opcionesConsulta({ pagina: '1' })
+    ), null);
+    assert.equal(validarAlcanceDependencia(
+        { rol: 'funcionario', dependencia_id: 3 },
+        opcionesConsulta({ pagina: '1', alcance_dependencia: 'enviados' })
+    ).statusCode, 403);
+    assert.equal(validarAlcanceDependencia(
+        { rol: 'funcionario', dependencia_id: 3 },
+        opcionesConsulta({ pagina: '1', dependencia_busqueda_id: '3' })
+    ).statusCode, 403);
     const enviados = construirFiltros({ rol: 'funcionario', dependencia_id: 3 },
         opcionesConsulta({ pagina: '1', vista: 'generados' }), '2026-11-03');
     assert.match(enviados.base, /tipo_comunicacion.*interna/);
@@ -59,6 +70,29 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
     assert.doesNotMatch(enviadosPorDependencia.filtro, /r\.dependencia_destino_id = \?/);
     assert.doesNotMatch(enviadosPorDependencia.filtro, /LOCATE/);
     assert.deepEqual(enviadosPorDependencia.valoresFiltro, [4]);
+
+    const filtrosPorAlcance = [
+        ['todos', ['r\\.dependencia_destino', 'r\\.dependencia_remitente', 'd\\.nombre']],
+        ['recibidos', ['r\\.dependencia_destino', 'd\\.nombre']],
+        ['enviados', ['r\\.dependencia_remitente']],
+        ['asignados', ['d\\.nombre']]
+    ];
+    for (const [alcance, camposEsperados] of filtrosPorAlcance) {
+        const filtro = construirFiltros({ rol: 'administrador', dependencia_id: null },
+            opcionesConsulta({
+                pagina: '1', busqueda: 'Talento Humano',
+                alcance_dependencia: alcance
+            }), '2026-11-03').filtro;
+        for (const campo of camposEsperados) assert.match(filtro, new RegExp(campo));
+        for (const [otroAlcance, camposExcluidos] of filtrosPorAlcance) {
+            if (otroAlcance === alcance) continue;
+            for (const campo of camposExcluidos) {
+                if (!camposEsperados.includes(campo)) {
+                    assert.doesNotMatch(filtro, new RegExp(campo));
+                }
+            }
+        }
+    }
 });
 
 test('consulta aplica indicador y periodo enviados desde el dashboard', () => {

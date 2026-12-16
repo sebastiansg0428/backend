@@ -49,6 +49,13 @@ y las reglas de autorización del backend.
   `enviados` o `asignados` para limitar los campos de dependencia evaluados.
 - `dependencia_busqueda_id`, cuando se envía, filtra por identificadores
   preparados según el alcance y evita interpretar el nombre como comodín.
+- La respuesta exitosa incluye `alcance_dependencia` para confirmar el alcance
+  aplicado por el servidor. El campo heredado `vista` se conserva y no
+  representa este filtro.
+- Administrador y Ventanilla pueden enviar `alcance_dependencia` y
+  `dependencia_busqueda_id`. Funcionario solo puede consultar por radicado,
+  nombre del remitente, documento o NIT; si intenta enviar un alcance distinto
+  de `todos` o un identificador de dependencia, recibe `403`.
 
 # Contrato de API
 
@@ -60,8 +67,9 @@ La respuesta debe distinguir éxito, error de validación, sesión expirada,
 falta de permisos y error de servidor.
 
 En caso exitoso, `/api/radicados` devuelve `success`, `total`, `pagina`,
-`limite`, `paginas`, `has_more`, `vista`, `presentacion`, `resumen` y la lista
-`radicados`. Cada radicado presenta los campos de plazo con nombres
+`limite`, `paginas`, `has_more`, `vista`, `presentacion`,
+`alcance_dependencia`, `resumen` y la lista `radicados`. Cada radicado presenta
+los campos de plazo con nombres
 normalizados: `fecha_limite_inicial`, `fecha_limite_actual`,
 `termino_dias_aplicado`, `tipo_dias_aplicado` y `tiempo_de_respuesta`, tanto en
 presentación detallada como agrupada. La presentación agrupada conserva además

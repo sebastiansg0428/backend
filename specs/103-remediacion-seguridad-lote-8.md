@@ -1,7 +1,7 @@
 ---
 id: SEC-103
 title: Remediación de seguridad del backend, lote 8
-status: implementing
+status: completed
 risk: medium
 repositories:
   - backend
@@ -96,7 +96,8 @@ transformación de datos.
 # Evidencia de ejecución
 
 Implementado en la rama `security/lote-8-paginacion` el 14 de diciembre de
-2026. La revisión manual queda pendiente.
+2026. La revisión manual y el cierre documental se completaron el 16 de
+diciembre de 2026.
 
 - `node --check consulta-radicados.js`, `node --check server.js`,
   `node --check scripts/run-tests.cjs` y `node --check
@@ -112,3 +113,19 @@ Implementado en la rama `security/lote-8-paginacion` el 14 de diciembre de
 - Benchmark aislado sobre base temporal: 39 escenarios ejecutados con
   resultados y respuestas exitosas; la fuente fue `ventanilla_unica_test` y no
   se modificó.
+- Revisión manual de radicados: las páginas 1, 2 y 3 conservaron el orden, no
+  presentaron duplicados y la página 3 informó `has_more: false`.
+- Revisión manual de alertas: la respuesta HTTP fue `200`; se verificaron 6
+  alertas en 2 páginas de 5 elementos, con la alerta por vencer ubicada en la
+  segunda página. Los contadores globales y los contadores de la página se
+  interpretaron separadamente.
+- Revisión manual de permisos: Administrador y Ventanilla conservaron la
+  búsqueda por dependencia con respuesta exitosa. Funcionario conservó las
+  búsquedas por radicado, nombre, cédula y NIT, sin filtro de dependencia en la
+  interfaz.
+- Verificación directa server-side con una sesión de Funcionario:
+  `GET /api/radicados?pagina=1&limite=25&alcance_dependencia=todos&dependencia_busqueda_id=1`
+  respondió `403` con el mensaje seguro de restricción por rol. No se devolvió
+  información de radicados en esa solicitud.
+- La auditoría incremental contra el baseline no se ejecutó por decisión
+  aprobada. Queda pendiente hasta revisar y ajustar los lotes restantes.

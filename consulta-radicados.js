@@ -72,6 +72,31 @@ const INDICADORES_DASHBOARD = [
     'respuestas_externas'
 ];
 const INDICADORES_SEMAFORO = new Set(['por_vencer', 'vencidos']);
+const TAMANO_LOTE_CANDIDATOS = 250;
+const MAX_CANDIDATOS_CONSULTA = 10000;
+const ALCANCES_DEPENDENCIA = ['todos', 'recibidos', 'enviados', 'asignados'];
+const ROLES_BUSQUEDA_DEPENDENCIA = new Set(['administrador', 'ventanilla']);
+
+class ConsultaExcesivaError extends Error {
+    constructor() {
+        super('La consulta es demasiado amplia. Aplica filtros mas especificos.');
+        this.name = 'ConsultaExcesivaError';
+        this.code = 'CONSULTA_EXCESIVA';
+        this.statusCode = 422;
+    }
+}
+
+function validarAlcanceDependencia(usuario, opciones) {
+    if (ROLES_BUSQUEDA_DEPENDENCIA.has(usuario.rol)) return null;
+    if (opciones.alcance_dependencia !== 'todos' ||
+        opciones.dependencia_busqueda_id !== undefined) {
+        return {
+            statusCode: 403,
+            message: 'Tu rol solo permite buscar por radicado, nombre y documento.'
+        };
+    }
+    return null;
+}
 
 function esAsignacionGlobalEnteradaNoResponsable(row) {
     return Boolean(row.destino_todas_dependencias && row.radicado_dependencia_id) &&
@@ -112,9 +137,23 @@ function opcionesConsulta(query) {
     if (!['detallada', 'agrupada'].includes(presentacion)) {
         throw new TypeError('presentacion debe ser detallada o agrupada.');
     }
+    const alcanceDependencia = query.alcance_dependencia ?? 'todos';
+    if (!ALCANCES_DEPENDENCIA.includes(alcanceDependencia)) {
+        throw new TypeError('alcance_dependencia no es válido.');
+    }
+    const dependenciaBusqueda = query.dependencia_busqueda_id;
+    if (dependenciaBusqueda !== undefined &&
+        (typeof dependenciaBusqueda !== 'string' ||
+            !/^[1-9]\d*$/.test(dependenciaBusqueda) ||
+            !Number.isSafeInteger(Number(dependenciaBusqueda)))) {
+        throw new TypeError('dependencia_busqueda_id debe ser un entero positivo.');
+    }
     const resultado = { pagina, limite, busqueda: busqueda.trim(), clase,
         hoy: booleano('hoy'), criticos: booleano('criticos'), vista,
-        ...(query.presentacion !== undefined ? { presentacion } : {}) };
+        ...(query.presentacion !== undefined ? { presentacion } : {}),
+        alcance_dependencia: alcanceDependencia,
+        ...(dependenciaBusqueda !== undefined
+            ? { dependencia_busqueda_id: Number(dependenciaBusqueda) } : {}) };
     if (query.indicador !== undefined) {
         if (typeof query.indicador !== 'string' ||
             !INDICADORES_DASHBOARD.includes(query.indicador)) {
@@ -218,6 +257,7 @@ function presentarRadicadoAgrupado(row, fechaActual, presentar) {
 function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
     const permiso = filtroDependencia(usuario);
     const seguimiento = usuario.rol === 'funcionario' ? usuario.dependencia_id : null;
+    const puedeBuscarDependencia = ROLES_BUSQUEDA_DEPENDENCIA.has(usuario.rol);
     let base = opciones.vista === 'generados' && usuario.rol === 'funcionario'
         ? `(LOWER(TRIM(COALESCE(r.tipo_comunicacion, ''))) = 'interna'
             AND r.dependencia_remitente_id = ?)`
@@ -232,12 +272,34 @@ function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
     }
     const condiciones = ['1 = 1'];
     const valoresFiltro = [];
-    if (opciones.busqueda) {
+    const camposDependencia = puedeBuscarDependencia ? {
+        todos: ['r.dependencia_destino', 'r.dependencia_remitente', 'd.nombre'],
+        recibidos: ['r.dependencia_destino', 'd.nombre'],
+        enviados: ['r.dependencia_remitente'],
+        asignados: ['d.nombre']
+    }[opciones.alcance_dependencia || 'todos'] : [];
+    const camposBusqueda = [
+        'r.numero_radicado',
+        'r.remitente_nombre',
+        'r.remitente_documento',
+        'r.remitente_nit',
+        ...camposDependencia
+    ];
+    if (puedeBuscarDependencia && opciones.dependencia_busqueda_id) {
+        const camposId = {
+            todos: ['r.dependencia_destino_id', 'r.dependencia_remitente_id', 'rd.dependencia_id'],
+            recibidos: ['r.dependencia_destino_id', 'rd.dependencia_id'],
+            enviados: ['r.dependencia_remitente_id'],
+            asignados: ['rd.dependencia_id']
+        }[opciones.alcance_dependencia || 'todos'];
+        condiciones.push(`(${camposId.map(campo => `${campo} = ?`).join(' OR ')})`);
+        valoresFiltro.push(...Array(camposId.length).fill(opciones.dependencia_busqueda_id));
+    } else if (opciones.busqueda) {
         // LOCATE interpreta % y _ como texto, no como comodines de SQL.
-        condiciones.push(`(${['numero_radicado', 'remitente_nombre', 'remitente_documento', 'remitente_nit']
+        condiciones.push(`(${camposBusqueda
             .map(campo => `LOCATE(? COLLATE utf8mb4_unicode_ci,
-                CONVERT(COALESCE(r.${campo}, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci) > 0`).join(' OR ')})`);
-        valoresFiltro.push(...Array(4).fill(opciones.busqueda));
+                CONVERT(COALESCE(${campo}, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci) > 0`).join(' OR ')})`);
+        valoresFiltro.push(...Array(camposBusqueda.length).fill(opciones.busqueda));
     }
     if (opciones.hoy) {
         condiciones.push(`DATE(${FECHA}) = ?`);
@@ -274,6 +336,30 @@ function construirFiltros(usuario, opciones, fecha, dependenciaId = null) {
     };
     if (filtrosIndicador[indicador]) condiciones.push(filtrosIndicador[indicador]);
     return { base, valoresBase, filtro: condiciones.join(' AND '), valoresFiltro };
+}
+
+function cursorCandidatos(row) {
+    return {
+        fecha: row.fecha_ordenamiento,
+        numero: row.numero_radicado,
+        asignacion: Number(row.radicado_dependencia_id || 0)
+    };
+}
+
+function filtroDesdeCursor(cursor) {
+    if (!cursor) return { sql: '', valores: [] };
+    return {
+        sql: `AND (
+            ${FECHA} < ?
+            OR (${FECHA} = ? AND r.numero_radicado < ?)
+            OR (${FECHA} = ? AND r.numero_radicado = ?
+                AND COALESCE(rd.id, 0) < ?)
+        )`,
+        valores: [
+            cursor.fecha, cursor.fecha, cursor.numero,
+            cursor.fecha, cursor.numero, cursor.asignacion
+        ]
+    };
 }
 
 async function consultarPagina(pool, usuario, opciones, dependenciaId = null, soloAlertas = false) {
@@ -319,26 +405,46 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         const inicio = (opciones.pagina - 1) * opciones.limite;
         const nivelIndicador = opciones.indicador === 'por_vencer'
             ? 'alerta' : opciones.indicador === 'vencidos' ? 'vencido' : null;
-        const [candidatosRows] = await connection.execute(
-            `SELECT r.numero_radicado, r.estado, r.requiere_respuesta,
-                r.destino_todas_dependencias, r.fecha_creacion, r.tiempo_de_respuesta,
-                ${TERMINO}, (${filtro}) AS coincide_filtros
-             ${FROM} WHERE ${base} AND ${candidatos}
-             ${ORDEN}`,
-            [...valoresFiltro, ...valoresBase, cuartoHabil, cuartoCalendario]);
-        for (const row of candidatosRows) {
-            if (esAsignacionGlobalEnteradaNoResponsable(row)) continue;
-            const nivel = presentarAlerta(row).semaforo.nivel;
-            if (!['alerta', 'vencido'].includes(nivel)) continue;
-            if (nivelIndicador && nivel !== nivelIndicador) continue;
-            resumen.criticos++;
-            if (!Number(row.coincide_filtros)) continue;
-            if (total >= inicio && claves.length < opciones.limite) {
-                claves.push([row.numero_radicado, row.radicado_dependencia_id || 0]);
+        let cursor = null;
+        let candidatosExaminados = 0;
+        while (true) {
+            const limiteLote = Math.min(
+                TAMANO_LOTE_CANDIDATOS,
+                MAX_CANDIDATOS_CONSULTA - candidatosExaminados + 1
+            );
+            const desdeCursor = filtroDesdeCursor(cursor);
+            const [candidatosRows] = await connection.execute(
+                `SELECT r.numero_radicado, r.estado, r.requiere_respuesta,
+                    r.destino_todas_dependencias, r.fecha_creacion,
+                    ${FECHA} AS fecha_ordenamiento, r.tiempo_de_respuesta,
+                    ${TERMINO}, (${filtro}) AS coincide_filtros
+                 ${FROM} WHERE ${base} AND ${candidatos}
+                 ${desdeCursor.sql}
+                 ${ORDEN} LIMIT ?`,
+                [
+                    ...valoresFiltro, ...valoresBase, cuartoHabil, cuartoCalendario,
+                    ...desdeCursor.valores, limiteLote
+                ]);
+            if (candidatosRows.length > MAX_CANDIDATOS_CONSULTA - candidatosExaminados) {
+                throw new ConsultaExcesivaError();
             }
-            total++;
-            if (nivel === 'alerta') porVencer++;
-            else vencidos++;
+            candidatosExaminados += candidatosRows.length;
+            for (const row of candidatosRows) {
+                if (esAsignacionGlobalEnteradaNoResponsable(row)) continue;
+                const nivel = presentarAlerta(row).semaforo.nivel;
+                if (!['alerta', 'vencido'].includes(nivel)) continue;
+                if (nivelIndicador && nivel !== nivelIndicador) continue;
+                resumen.criticos++;
+                if (!Number(row.coincide_filtros)) continue;
+                if (total >= inicio && claves.length < opciones.limite) {
+                    claves.push([row.numero_radicado, row.radicado_dependencia_id || 0]);
+                }
+                total++;
+                if (nivel === 'alerta') porVencer++;
+                else vencidos++;
+            }
+            if (candidatosRows.length < limiteLote) break;
+            cursor = cursorCandidatos(candidatosRows.at(-1));
         }
         let rows = [];
         const indicadorSemaforo = INDICADORES_SEMAFORO.has(opciones.indicador);
@@ -380,7 +486,12 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
             paginas: Math.ceil(total / opciones.limite),
             has_more: inicio + rows.length < total,
             ...(soloAlertas ? { alertas: datos, por_vencer: porVencer, vencidos }
-                : { radicados: datos, vista: opciones.vista, presentacion: opciones.presentacion }) };
+                : {
+                    radicados: datos,
+                    vista: opciones.vista,
+                    presentacion: opciones.presentacion,
+                    alcance_dependencia: opciones.alcance_dependencia
+                }) };
     } catch (error) {
         if (enTransaccion) {
             const reversion = await revertirTrasError(connection, error);
@@ -396,5 +507,6 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
 module.exports = {
     opcionesConsulta, construirFiltros, consultarPagina, agruparRadicados,
     presentarAlertaEnFecha, esAsignacionGlobalEnteradaNoResponsable, FROM, SELECT, ORDEN,
-    INDICADORES_DASHBOARD
+    INDICADORES_DASHBOARD, ConsultaExcesivaError, validarAlcanceDependencia,
+    TAMANO_LOTE_CANDIDATOS, MAX_CANDIDATOS_CONSULTA
 };

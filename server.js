@@ -15,7 +15,7 @@ const { obtenerEstadoEditable, requiereRespuesta, esEstadoFinal } = require('./e
 const { clasificarTipoTramite } = require('./comunicaciones');
 const {
     opcionesConsulta, consultarPagina, presentarAlertaEnFecha,
-    esAsignacionGlobalEnteradaNoResponsable
+    esAsignacionGlobalEnteradaNoResponsable, validarAlcanceDependencia
 } = require('./consulta-radicados');
 const { presentarRadicado } = require('./presentacion-radicado');
 const { validarClave, huellaSolicitud, buscarIntento, reservarIntento, confirmarIntento } = require('./idempotencia');
@@ -1140,6 +1140,10 @@ app.get('/api/radicados', async (req, res) => {
             if (!(error instanceof TypeError)) throw error;
             return responderError(res, 400, error.message);
         }
+        const errorAlcance = validarAlcanceDependencia(req.usuario, opciones);
+        if (errorAlcance) {
+            return responderError(res, errorAlcance.statusCode, errorAlcance.message);
+        }
         if (opciones.vista === 'generados' && req.usuario.rol !== 'funcionario') {
             return responderError(res, 403, 'Solo los funcionarios pueden consultar los radicados internos de origen de su dependencia.');
         }
@@ -1149,6 +1153,9 @@ app.get('/api/radicados', async (req, res) => {
         try {
             return res.json(await consultarPagina(pool, req.usuario, opciones));
         } catch (error) {
+            if (error.code === 'CONSULTA_EXCESIVA') {
+                return responderError(res, error.statusCode, error.message);
+            }
             console.error('Error al consultar pagina de radicados:', error);
             return responderError(res, 500, 'Error interno al obtener los radicados.');
         }
@@ -1346,12 +1353,19 @@ app.get('/api/alertas', async (req, res) => {
             if (!(error instanceof TypeError)) throw error;
             return responderError(res, 400, error.message);
         }
+        const errorAlcance = validarAlcanceDependencia(req.usuario, opciones);
+        if (errorAlcance) {
+            return responderError(res, errorAlcance.statusCode, errorAlcance.message);
+        }
         if (req.usuario.rol === 'funcionario' && dependenciaId !== req.usuario.dependencia_id) {
             return responderError(res, 403, 'Solo puedes consultar alertas de tu dependencia.');
         }
         try {
             return res.json(await consultarPagina(pool, req.usuario, opciones, dependenciaId, true));
         } catch (error) {
+            if (error.code === 'CONSULTA_EXCESIVA') {
+                return responderError(res, error.statusCode, error.message);
+            }
             console.error('Error al consultar pagina de alertas:', error);
             return responderError(res, 500, 'Error interno al consultar alertas.');
         }

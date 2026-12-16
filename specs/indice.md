@@ -30,6 +30,7 @@ separada y no como estado.
 | SEC-099 | [Remediación de seguridad del backend, lote 4](099-remediacion-seguridad-lote-4.md) | completed | — | API, seguridad, pruebas |
 | SEC-100 | [Remediación de seguridad del backend, lote 5](100-remediacion-seguridad-lote-5.md) | completed | — | API, seguridad, pruebas |
 | SEC-101 | [Remediación de seguridad del backend, lote 6](101-remediacion-seguridad-lote-6.md) | completed | — | API, seguridad, pruebas |
+| SEC-103 | [Remediación de seguridad del backend, lote 8](103-remediacion-seguridad-lote-8.md) | completed | — | API, seguridad, pruebas |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

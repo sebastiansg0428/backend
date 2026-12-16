@@ -32,7 +32,8 @@ if (mysql) {
         'TEST_MIGRACION_032_MYSQL',
         'TEST_MIGRACION_033_MYSQL',
         'TEST_MIGRACION_034_MYSQL',
-        'TEST_PORTAL_PUBLICO_MYSQL'
+        'TEST_PORTAL_PUBLICO_MYSQL',
+        'TEST_CONSULTA_PRESUPUESTO_MYSQL'
     ]) {
         environment[variable] = '1';
     }
@@ -49,7 +50,8 @@ const archivos = mysql
         'test/migracion-032-portal-externo-mysql.test.js',
         'test/migracion-033-pin-cifrado-mysql.test.js',
         'test/migracion-034-publicacion-portal-mysql.test.js',
-        'test/portal-externo-mysql.test.js'
+        'test/portal-externo-mysql.test.js',
+        'test/consulta-presupuesto-mysql.test.js'
     ]
     : archivosDePrueba(path.join(process.cwd(), 'test'));
 

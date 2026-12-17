@@ -20,10 +20,14 @@ const VARIABLES_FUENTE = [
     'BENCH_SOURCE_DB',
 ];
 
+function cliPaso(archivo, argumento = '--aplicar', directorio = 'migrations') {
+    return { tipo: 'cli', archivo, argumento, directorio };
+}
+
 function crearPlanBase() {
     const pasos = [];
     const sql = nombre => ({ tipo: 'sql', archivo: nombre });
-    const cli = (archivo, argumento = '--aplicar') => ({ tipo: 'cli', archivo, argumento });
+    const cli = cliPaso;
 
     pasos.push(sql('000_base_radicados.sql'));
     pasos.push(sql('001_control_terminos.sql'));
@@ -66,6 +70,7 @@ function crearPlanBase() {
         ['030_estado_entregado.js', '--aplicar'],
         ['031_responsable_global_externo.js', '--aplicar'],
         ['036_numero_radicado_respuesta.js', '--aplicar'],
+        ['037_retencion_idempotencia.js', '--aplicar'],
     ]) pasos.push(cli(archivo, argumento));
 
     return pasos;
@@ -86,11 +91,10 @@ function crearPlanLimpio() {
 
 function crearPlanHistorico() {
     const plan = crearPlanBase();
-    for (const archivo of [
-        '032_portal_externo_ciudadano.js',
-        '033_pin_cifrado_portal.js',
-        '034_publicacion_portal_ciudadano.js',
-    ]) agregarMigracionVerificada(plan, archivo);
+    plan.push(cliPaso('preparar-portal-legado-032.js', '--aplicar', 'scripts'));
+    agregarMigracionVerificada(plan, '033_pin_cifrado_portal.js');
+    plan.push(cliPaso('preparar-portal-legado-034.js', '--aplicar', 'scripts'));
+    agregarMigracionVerificada(plan, '038_portal_numero_radicado_compatible.js');
     return plan;
 }
 
@@ -116,8 +120,10 @@ function nombreTemporal() {
 
 function validarArchivosPlan(plan = crearPlanBase()) {
     for (const paso of plan) {
-        const ruta = path.join(MIGRACIONES, paso.archivo);
-        if (!fs.existsSync(ruta) || !path.resolve(ruta).startsWith(`${MIGRACIONES}${path.sep}`)) {
+        const directorio = paso.directorio === 'scripts' ? path.join(RAIZ, 'scripts') : MIGRACIONES;
+        const ruta = path.join(directorio, paso.archivo);
+        if (!fs.existsSync(ruta) ||
+            !path.resolve(ruta).startsWith(`${path.resolve(directorio)}${path.sep}`)) {
             throw new Error(`No está disponible el archivo versionado ${paso.archivo}.`);
         }
     }
@@ -153,7 +159,8 @@ async function verificarDestino(configuracion, nombre) {
 }
 
 async function ejecutarPaso(connection, paso, entorno) {
-    const ruta = path.join(MIGRACIONES, paso.archivo);
+    const directorio = paso.directorio === 'scripts' ? path.join(RAIZ, 'scripts') : MIGRACIONES;
+    const ruta = path.join(directorio, paso.archivo);
     if (!fs.existsSync(ruta)) throw new Error(`No existe el archivo versionado ${paso.archivo}.`);
 
     if (paso.tipo === 'sql') {
@@ -234,7 +241,7 @@ async function ejecutar() {
     const nombres = [nombreTemporal(), nombreTemporal()];
     const planes = [
         { nombre: nombres[0], ruta: 'limpia 000–031–035', pasos: crearPlanLimpio() },
-        { nombre: nombres[1], ruta: 'legado 000–034–035', pasos: crearPlanExistente() },
+        { nombre: nombres[1], ruta: 'legado 000–031–fixture 032–034–037–038–035', pasos: crearPlanExistente() },
     ];
     let admin;
     let completada = false;

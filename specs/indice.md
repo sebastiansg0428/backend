@@ -34,6 +34,8 @@ separada y no como estado.
 | SEC-105 | [Remediación de seguridad del portal, costo uniforme del PIN](105-remediacion-seguridad-tiempo-pin.md) | completed | — | API, seguridad, pruebas |
 | SEC-106 | [Remediación de seguridad del backend, lote 9](106-remediacion-seguridad-lote-9.md) | completed | — | API, seguridad, frontend, pruebas |
 | SEC-107 | [Remediación de seguridad multipart e idempotencia, lote 10](107-remediacion-seguridad-lote-10.md) | completed | — | API, seguridad, pruebas |
+| SEC-108 | [Remediación de seguridad del portal, ciclo de vida y exposición pública, lote 11](108-remediacion-seguridad-lote-11.md) | completed | — | API, seguridad, frontend, pruebas |
+| SEC-109 | [Remediación de seguridad de idempotencia, dependencias, migraciones y términos, lote 12](109-remediacion-seguridad-lote-12.md) | completed | — | API, seguridad, migraciones, pruebas |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

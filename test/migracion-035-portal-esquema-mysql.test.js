@@ -30,12 +30,14 @@ async function confirmarBase(connection, nombre) {
 async function ejecutarPlan(connection, nombre, plan) {
     for (const paso of plan) {
         await confirmarBase(connection, nombre);
+        const directorio = paso.directorio === 'scripts'
+            ? path.join(backend, 'scripts') : migraciones;
+        const rutaPaso = path.join(directorio, paso.archivo);
         if (paso.tipo === 'sql') {
-            const archivo = path.join(migraciones, paso.archivo);
-            await connection.query(fs.readFileSync(archivo, 'utf8'));
+            await connection.query(fs.readFileSync(rutaPaso, 'utf8'));
         } else {
             const resultado = spawnSync(process.execPath, [
-                path.join(migraciones, paso.archivo),
+                rutaPaso,
                 paso.argumento,
             ], {
                 cwd: backend,

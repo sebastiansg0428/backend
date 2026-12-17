@@ -153,6 +153,12 @@ async function revalidarCuentaParaCommit(connection, usuarioId) {
         (usuario.rol !== 'funcionario' || usuario.dependencia_nombre));
 }
 
+async function bloquearCatalogoDependencias(connection) {
+    await connection.execute(
+        'SELECT id FROM dependencias ORDER BY id FOR UPDATE'
+    );
+}
+
 async function asignarDependenciaARadicadosGlobales(connection, req, dependenciaId) {
     const [pendientes] = await connection.execute(
         `SELECT r.numero_radicado FROM radicados r
@@ -399,6 +405,7 @@ router.post('/dependencias', autenticar, permitirRoles('administrador'), async (
     try {
         connection = await pool.getConnection();
         await connection.beginTransaction();
+        await bloquearCatalogoDependencias(connection);
         const [result] = await connection.execute('INSERT INTO dependencias (nombre) VALUES (?)', [nombre]);
         await asignarDependenciaARadicadosGlobales(connection, req, result.insertId);
         await connection.commit();
@@ -448,6 +455,7 @@ router.patch('/dependencias/:id/estado', autenticar, permitirRoles('administrado
     try {
         connection = await pool.getConnection();
         await connection.beginTransaction();
+        await bloquearCatalogoDependencias(connection);
         const [result] = await connection.execute('UPDATE dependencias SET activo = ? WHERE id = ?', [activo, id]);
         if (!result.affectedRows) {
             reversionIntentada = true;
@@ -565,5 +573,5 @@ module.exports = {
     router, autenticar, permitirRoles, filtroDependencia, filtroLecturaRadicado, filtroGestionRadicado, autorizarRadicado,
     autorizarGestionRadicado, crearMiddlewareAutorizarGestionRadicado,
     hashPassword, verificarPassword, passwordValido, POLITICA_PASSWORD,
-    crearSesion, revocarSesiones, revalidarCuentaParaCommit, datosUsuario
+    crearSesion, revocarSesiones, revalidarCuentaParaCommit, bloquearCatalogoDependencias, datosUsuario
 };

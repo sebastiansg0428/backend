@@ -46,6 +46,10 @@ test('creacion y cambios de estado de dependencias son atomicos', async t => {
                         },
                         async execute(sql, valores) {
                             assert.equal(abierta, true);
+                            if (sql === 'SELECT id FROM dependencias ORDER BY id FOR UPDATE') {
+                                eventos.push('catalogo');
+                                return [[{ id: 2 }]];
+                            }
                             if (sql.includes('SELECT r.numero_radicado FROM radicados r')) {
                                 return [[{ numero_radicado: 'RAD-GLOBAL' }]];
                             }
@@ -117,7 +121,7 @@ test('creacion y cambios de estado de dependencias son atomicos', async t => {
                     assert.equal(respuesta.status, operacion === 'crear' ? 201 : 200);
                     assert.equal(resultado.success, true);
                     assert.deepEqual(eventos, [
-                        'conexion', 'inicio', 'dependencia',
+                        'conexion', 'inicio', 'catalogo', 'dependencia',
                         ...(operacion === 'inactivar' ? [] : ['asignacion', 'audit']), 'commit', 'release'
                     ]);
                     if (operacion === 'crear') {

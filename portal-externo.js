@@ -198,7 +198,6 @@ function presentarEstadoPublico(datos) {
             codigo: 'en_tramite',
             titulo: 'En trámite',
             estado: respuestaEmitida ? 'completado' : 'actual',
-            dependencia: datos.dependencia_destino,
             fecha: datos.fecha_hora_recepcion,
         },
         ...(requiereRespuesta ? [{
@@ -251,9 +250,26 @@ function presentarAcusePublico(datos) {
     };
 }
 
-async function obtenerRespuestaExternaBloqueada(connection, numeroRadicado) {
+async function bloquearAccesoPortal(connection, numeroRadicado, version) {
     const numero = normalizarRadicado(numeroRadicado);
     if (!numero) throw fallo(400, 'Numero de radicado invalido.');
+    const [radicados] = await connection.execute(
+        `SELECT numero_radicado
+         FROM radicados WHERE numero_radicado=? FOR UPDATE`, [numero]);
+    if (!radicados.length) throw fallo(404, 'Radicado no encontrado.');
+    const [accesos] = await connection.execute(
+        `SELECT activo,version FROM portal_accesos_radicado
+         WHERE numero_radicado=? FOR UPDATE`, [numero]);
+    const acceso = accesos[0];
+    if (!acceso || Number(acceso.activo) !== 1 ||
+        (version !== undefined && Number(acceso.version) !== Number(version))) {
+        throw fallo(401, 'La sesion publica ya no esta activa.');
+    }
+    return numero;
+}
+
+async function obtenerRespuestaExternaBloqueada(connection, numeroRadicado, version) {
+    const numero = await bloquearAccesoPortal(connection, numeroRadicado, version);
     const [radicados] = await connection.execute(
         `SELECT numero_radicado,tipo_comunicacion,estado,destino_todas_dependencias,
                 requiere_respuesta,
@@ -317,8 +333,8 @@ async function existeEntregaWebVigente(connection, respuestaId) {
     return rows.length > 0;
 }
 
-async function registrarAcuseWeb(connection, numeroRadicado, { clave, actorTipo }) {
-    const contexto = await obtenerRespuestaExternaBloqueada(connection, numeroRadicado);
+async function registrarAcuseWeb(connection, numeroRadicado, { clave, actorTipo }, version) {
+    const contexto = await obtenerRespuestaExternaBloqueada(connection, numeroRadicado, version);
     const existente = await consultarAcusePorClave(connection, clave);
     if (existente) {
         if (existente.numero_radicado !== contexto.numero ||
@@ -535,12 +551,20 @@ function crearRouterPortalPublico({
     });
 
     router.get('/estado', autenticarPortal, async (req, res, next) => {
+        let connection;
         try {
-            const acceso = await obtenerAcceso(pool, req.portal.numeroRadicado);
-            if (!acceso || Number(acceso.activo) !== 1) throw fallo(401, 'El acceso publico ya no esta activo.');
-            const estado = await consultarEstado(pool, req.portal.numeroRadicado);
+            connection = await pool.getConnection();
+            await connection.beginTransaction();
+            await bloquearAccesoPortal(connection, req.portal.numeroRadicado, req.portal.version);
+            const estado = await consultarEstado(connection, req.portal.numeroRadicado);
+            await connection.commit();
             return res.json({ success: true, estado });
-        } catch (error) { return next(error); }
+        } catch (error) {
+            if (connection) {
+                try { await connection.rollback(); } catch { /* conserva el error original */ }
+            }
+            return next(error);
+        } finally { if (connection) connection.release(); }
     });
 
     router.post('/acuse', autenticarPortal, async (req, res, next) => {
@@ -550,7 +574,9 @@ function crearRouterPortalPublico({
             connection = await pool.getConnection();
             await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             await connection.beginTransaction();
-            const resultado = await registrarAcuseWeb(connection, req.portal.numeroRadicado, datos);
+            const resultado = await registrarAcuseWeb(
+                connection, req.portal.numeroRadicado, datos, req.portal.version
+            );
             await connection.commit();
             return res.status(resultado.replayed ? 200 : 201).json({
                 success: true, replayed: resultado.replayed, acuse: resultado.acuse,
@@ -565,12 +591,14 @@ function crearRouterPortalPublico({
     });
 
     router.get('/respuesta/:documento', autenticarPortal, async (req, res, next) => {
+        let connection;
         try {
             if (!/^[1-9]\d*$/.test(req.params.documento)) throw fallo(400, 'Documento invalido.');
-            const acceso = await obtenerAcceso(pool, req.portal.numeroRadicado);
-            if (!acceso || Number(acceso.activo) !== 1) throw fallo(401, 'El acceso publico ya no esta activo.');
-            const [documentos] = await pool.execute(
-                `SELECT dr.id,dr.nombre_archivo,dr.ruta_archivo,dr.tipo_mime
+            connection = await pool.getConnection();
+            await connection.beginTransaction();
+            await bloquearAccesoPortal(connection, req.portal.numeroRadicado, req.portal.version);
+            const [documentos] = await connection.execute(
+                `SELECT dr.id,dr.respuesta_id,dr.nombre_archivo,dr.ruta_archivo,dr.tipo_mime
                  FROM documentos_respuesta dr
                  JOIN respuestas_radicado rr ON rr.id=dr.respuesta_id
                  JOIN radicados r ON r.numero_radicado=rr.numero_radicado
@@ -587,10 +615,10 @@ function crearRouterPortalPublico({
             );
             if (!documentos.length || !PDF_REGEX.test(documentos[0].ruta_archivo) ||
                 documentos[0].tipo_mime !== 'application/pdf') throw fallo(404, 'PDF de respuesta no disponible.');
-            const [publicaciones] = await pool.execute(
-                `SELECT pp.accion FROM publicaciones_portal_respuesta pp
-                 WHERE pp.respuesta_id=(SELECT respuesta_id FROM documentos_respuesta WHERE id=?)
-                 ORDER BY pp.id DESC LIMIT 1`, [Number(req.params.documento)]);
+            const [publicaciones] = await connection.execute(
+                 `SELECT pp.accion FROM publicaciones_portal_respuesta pp
+                  WHERE pp.respuesta_id=?
+                  ORDER BY pp.id DESC LIMIT 1 FOR UPDATE`, [documentos[0].respuesta_id]);
             if (publicaciones[0]?.accion !== 'publicada') throw fallo(404, 'PDF de respuesta no disponible.');
             const ruta = path.resolve(uploadDir, documentos[0].ruta_archivo);
             const relativa = path.relative(path.resolve(uploadDir), ruta);
@@ -611,14 +639,20 @@ function crearRouterPortalPublico({
                 if (error.code === 'ENOENT') throw fallo(404, 'PDF de respuesta no disponible.');
                 throw error;
             });
-            await pool.execute(
+            await connection.execute(
                 `INSERT IGNORE INTO eventos_portal_respuesta
                     (numero_radicado,respuesta_id,documento_id,tipo,ocurrido_en_utc)
                  SELECT ?,dr.respuesta_id,dr.id,'descarga',UTC_TIMESTAMP(6)
-                 FROM documentos_respuesta dr WHERE dr.id=?`,
+                FROM documentos_respuesta dr WHERE dr.id=?`,
                 [req.portal.numeroRadicado, Number(req.params.documento)]);
+            await connection.commit();
             return res.send(contenido);
-        } catch (error) { return next(error); }
+        } catch (error) {
+            if (connection) {
+                try { await connection.rollback(); } catch { /* conserva el error original */ }
+            }
+            return next(error);
+        } finally { if (connection) connection.release(); }
     });
 
     router.use((error, req, res, next) => {

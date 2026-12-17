@@ -125,7 +125,8 @@ function normalizarTipo(valor) {
 
 function normalizarDefault(valor) {
     if (valor === null || valor === undefined) return null;
-    return String(valor).replace(/^'(.*)'$/, '$1').replace(/^"(.*)"$/, '$1');
+    const normalizado = String(valor).replace(/^'(.*)'$/, '$1').replace(/^"(.*)"$/, '$1');
+    return /^null$/i.test(normalizado.trim()) ? null : normalizado;
 }
 
 async function obtenerBase(connection) {

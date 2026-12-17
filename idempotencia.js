@@ -1,6 +1,50 @@
 const { createHash } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 
+const RETENCION_INTENTO_MS = 24 * 60 * 60 * 1000;
+const LIMITE_LIMPIEZA_INTENTOS = 1000;
+
+function fechaMysqlUtcAMilisegundos(valor) {
+    if (valor instanceof Date) return valor.getTime();
+    const texto = String(valor || '').trim();
+    if (!texto) return NaN;
+    const normalizado = texto.includes('T') ? texto : texto.replace(' ', 'T');
+    const conZona = /Z$/i.test(normalizado) ? normalizado : `${normalizado}Z`;
+    return Date.parse(conZona);
+}
+
+function fechaMysqlUtc(fecha) {
+    return new Date(fecha).toISOString().replace('T', ' ').replace('Z', '');
+}
+
+function intentoVencido(creadoEn, ahora = new Date()) {
+    const creado = fechaMysqlUtcAMilisegundos(creadoEn);
+    return Number.isFinite(creado) &&
+        ahora.getTime() - creado >= RETENCION_INTENTO_MS;
+}
+
+async function limpiarIntentosVencidos(connection, ahora = new Date()) {
+    const limite = fechaMysqlUtc(new Date(ahora.getTime() - RETENCION_INTENTO_MS));
+    const [resultado] = await connection.execute(
+        `DELETE FROM intentos_radicacion
+         WHERE respuesta_json IS NOT NULL AND creado_en < ?
+         ORDER BY creado_en LIMIT ${LIMITE_LIMPIEZA_INTENTOS}`,
+        [limite]
+    );
+    return resultado.affectedRows;
+}
+
+async function eliminarIntentoVencido(connection, req, ahora = new Date()) {
+    const limite = fechaMysqlUtc(new Date(ahora.getTime() - RETENCION_INTENTO_MS));
+    const [resultado] = await connection.execute(
+        `DELETE FROM intentos_radicacion
+         WHERE actor_id = ? AND clave = ?
+           AND respuesta_json IS NOT NULL AND creado_en < ?`,
+        [req.usuario.id, req.claveRadicacion, limite]
+    );
+    return resultado.affectedRows;
+}
+
 function validarClave(req, res, next) {
     const clave = req.get('Idempotency-Key');
     if (clave === undefined) return next();
@@ -25,10 +69,11 @@ async function huellaSolicitud(req) {
 
 async function buscarIntento(connection, req, huella, bloquear = false) {
     const [rows] = await connection.execute(
-        `SELECT huella, respuesta_json FROM intentos_radicacion
+        `SELECT huella, respuesta_json, creado_en FROM intentos_radicacion
          WHERE actor_id = ? AND clave = ?${bloquear ? ' FOR UPDATE' : ''}`,
         [req.usuario.id, req.claveRadicacion]);
     if (!rows.length) return null;
+    if (rows[0].respuesta_json !== null && intentoVencido(rows[0].creado_en)) return null;
     if (rows[0].huella !== huella) {
         const error = new Error('La clave del intento ya corresponde a otros datos o PDFs. Resuelve el intento original antes de crear otro.');
         error.status = 409;
@@ -43,6 +88,8 @@ async function buscarIntento(connection, req, huella, bloquear = false) {
 }
 
 async function reservarIntento(connection, req, huella) {
+    await limpiarIntentosVencidos(connection);
+    await eliminarIntentoVencido(connection, req);
     await connection.execute(
         `INSERT INTO intentos_radicacion(actor_id, clave, huella)
          VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE clave = VALUES(clave)`,
@@ -58,4 +105,13 @@ async function confirmarIntento(connection, req, respuesta) {
     if (result.affectedRows !== 1) throw new Error('No se pudo confirmar atomicamente el intento de radicacion.');
 }
 
-module.exports = { validarClave, huellaSolicitud, buscarIntento, reservarIntento, confirmarIntento };
+module.exports = {
+    RETENCION_INTENTO_MS,
+    validarClave,
+    huellaSolicitud,
+    buscarIntento,
+    reservarIntento,
+    confirmarIntento,
+    intentoVencido,
+    limpiarIntentosVencidos,
+};

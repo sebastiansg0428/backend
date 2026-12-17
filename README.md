@@ -72,6 +72,8 @@ este orden, deteniendote si un paso falla:
 | 030 | `node migrations\030_estado_entregado.js --inspeccionar|--aplicar|--verificar`; agrega `Entregado` al dominio compatible de `radicados.estado` |
 | 031 | `node migrations\031_responsable_global_externo.js --inspeccionar|--aplicar|--verificar` |
 | 036 | `node migrations\036_numero_radicado_respuesta.js --inspeccionar|--aplicar|--verificar` |
+| 037 | `node migrations\037_retencion_idempotencia.js --inspeccionar|--aplicar|--verificar`; agrega el índice de retención de intentos confirmados |
+| 038 | `node migrations\038_portal_numero_radicado_compatible.js --inspeccionar|--aplicar|--verificar`; corrige 032–034 en bases históricas |
 
 Las migraciones SQL no son todas idempotentes y los cambios DDL pueden quedar
 confirmados aunque un paso posterior falle: no vuelvas a importar toda la
@@ -86,8 +88,11 @@ uso institucional revisa los plazos especiales con el responsable juridico.
 El ejecutor dedicado crea dos bases temporales aleatorias, sin copiar estructura
 ni datos de una base fuente, y comprueba ambas rutas:
 
-- instalación limpia: 000–031–035; omite 032–034;
-- esquema legado: 000–034–035; 035 debe informar `sin_cambios`.
+- instalación limpia: 000–031–036–037–035; omite 032–034;
+- esquema legado: 000–031, fixture equivalente a 032, 033 y 034, 037, 038 y 035;
+  038 corrige las columnas heredadas y 035 debe informar `sin_cambios`. El
+  fixture evita intentar crear en una base nueva las FK incompatibles que solo
+  pueden existir en una base histórica ya migrada.
 
 El ejecutor elimina únicamente las bases que creó y solo después de completar y
 verificar correctamente las dos rutas. Si falla cualquier paso, conserva y
@@ -98,9 +103,10 @@ npm run test:migraciones:portal:aislado
 ```
 
 El comando requiere autorización para crear y eliminar esquemas temporales. Los
-cambios DDL pueden quedar parciales si un paso falla. La colación de 032 requiere
-una versión de MariaDB/MySQL que soporte `utf8mb4_uca1400_ai_ci`. Esta
-verificación no usa una base fuente.
+cambios DDL pueden quedar parciales si un paso falla. La ruta histórica requiere
+una versión de MariaDB/MySQL que soporte `utf8mb4_uca1400_ai_ci`; la 038 verifica
+el esquema antes de modificarlo y detiene la operación si detecta datos que
+serían truncados. Esta verificación no usa una base fuente.
 
 Para una **base existente**, respalda estructura, datos y adjuntos, identifica
 las migraciones ya aplicadas y ejecuta solo las pendientes en orden. **No

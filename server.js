@@ -32,7 +32,8 @@ const {
 } = require('./globales');
 const {
     router: authRouter, autenticar, permitirRoles, filtroDependencia, filtroLecturaRadicado,
-    filtroGestionRadicado, autorizarRadicado, autorizarGestionRadicado, revalidarCuentaParaCommit
+    filtroGestionRadicado, autorizarRadicado, autorizarGestionRadicado, revalidarCuentaParaCommit,
+    bloquearCatalogoDependencias
 } = require('./auth');
 
 const app = express();
@@ -342,6 +343,12 @@ function eliminarArchivoSubido(archivo) {
 
 const protegerAdministracion = permitirRoles('administrador');
 
+function protegerHistorialTerminos(req, res, next) {
+    return req.usuario?.rol === 'administrador'
+        ? protegerAdministracion(req, res, next)
+        : next();
+}
+
 async function obtenerTerminoVigente({ tipoTramiteId, tipoDocumento, fecha }, connection = pool) {
     const esIdNumerico = tipoTramiteId && Number.isInteger(Number(tipoTramiteId)) && Number(tipoTramiteId) >= 1;
     const [tipos] = await connection.query(
@@ -628,6 +635,21 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
         let portalAcceso = { disponible: false, pin: null };
         try {
             if (!intentoReservado) await connection.beginTransaction();
+            if (destinoTodasDependencias) {
+                await bloquearCatalogoDependencias(connection);
+                if (exigeRespuesta) {
+                    const [responsablesVigentes] = await connection.execute(
+                        'SELECT id, nombre FROM dependencias WHERE id = ? AND activo = 1',
+                        [dependenciaResponsable.id]
+                    );
+                    dependenciaResponsable = responsablesVigentes[0];
+                    if (!dependenciaResponsable) {
+                        await connection.rollback();
+                        archivos.forEach(eliminarArchivoSubido);
+                        return responderError(res, 422, 'La dependencia responsable debe estar activa en el catálogo.');
+                    }
+                }
+            }
             // La carga multipart puede tardar: revalida la cuenta dentro de la
             // transaccion para que una revocacion durante la carga no confirme
             // el radicado.
@@ -963,7 +985,7 @@ app.patch('/api/tipos-tramite/:id/estado', protegerAdministracion, async (req, r
     } catch (error) { next(error); }
 });
 
-app.get('/api/terminos-legales', async (req, res) => {
+app.get('/api/terminos-legales', protegerHistorialTerminos, async (req, res) => {
     try {
         const tipoTramiteId = req.query.tipo_tramite_id
             ? Number(req.query.tipo_tramite_id)
@@ -972,13 +994,23 @@ app.get('/api/terminos-legales', async (req, res) => {
             return responderError(res, 400, 'tipo_tramite_id debe ser un entero positivo.');
         }
 
+        const esAdministrador = req.usuario?.rol === 'administrador';
+        const hoy = obtenerFechaLocal(new Date(), 'hoy');
+        const filtroVigencia = esAdministrador
+            ? ''
+            : `AND l.vigente_desde <= ?
+               AND (l.vigente_hasta IS NULL OR l.vigente_hasta >= ?)`;
+        const parametros = esAdministrador
+            ? [tipoTramiteId, tipoTramiteId]
+            : [tipoTramiteId, tipoTramiteId, hoy, hoy];
         const [rows] = await pool.execute(
             `SELECT l.*, t.codigo AS tipo_codigo, t.nombre AS tipo_nombre
              FROM terminos_legales AS l
              JOIN tipos_tramite AS t ON t.id = l.tipo_tramite_id
              WHERE (? IS NULL OR l.tipo_tramite_id = ?)
+             ${filtroVigencia}
              ORDER BY l.tipo_tramite_id, l.vigente_desde DESC, l.id DESC`,
-            [tipoTramiteId, tipoTramiteId]
+            parametros
         );
         return res.json({ success: true, terminos_legales: rows });
     } catch (error) {

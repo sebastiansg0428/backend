@@ -39,6 +39,9 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
     const ejecutar = async (sql, valores = []) => {
         consultas.push({ sql, valores });
         if (sql.includes('SELECT r.numero_radicado FROM radicados r')) return [[]];
+        if (sql === 'SELECT id FROM dependencias ORDER BY id FOR UPDATE') {
+            return [dependencias.map(({ id }) => ({ id }))];
+        }
         if (sql.includes('FROM usuarios u')) {
             const usuario = usuarios.find(u => u.id === valores[0]);
             return [usuario ? [{ ...usuario, dependencia_nombre: dependencias.find(d => d.id === usuario.dependencia_id)?.nombre }] : []];
@@ -118,7 +121,16 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
             terminos.push({ id, tipo_tramite_id, dias, tipo_dias, fundamento_legal, vigente_desde, vigente_hasta: null });
             return [{ insertId: id }];
         }
-        if (sql.includes('FROM terminos_legales AS l')) return [terminos.filter(l => valores[0] === null || l.tipo_tramite_id === valores[0])];
+        if (sql.includes('FROM terminos_legales AS l')) {
+            const filtroVigencia = sql.includes('l.vigente_desde <= ?');
+            const tipoId = valores[0];
+            const hoy = filtroVigencia ? valores[2] : null;
+            return [terminos.filter(l =>
+                (tipoId === null || l.tipo_tramite_id === tipoId) &&
+                (!filtroVigencia ||
+                    (l.vigente_desde <= hoy && (l.vigente_hasta === null || l.vigente_hasta >= hoy)))
+            )];
+        }
         assert.fail(`SQL inesperado: ${sql}`);
     };
     t.mock.method(pool, 'execute', ejecutar);
@@ -158,6 +170,9 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
             },
             async beginTransaction() { copia = structuredClone({ dependencias, tipos, terminos }); },
             async execute(sql, valores) {
+                if (sql === 'SELECT id FROM dependencias ORDER BY id FOR UPDATE') {
+                    return [dependencias.map(({ id }) => ({ id }))];
+                }
                 if (sql.includes('COUNT(*) AS total') && sql.includes('COALESCE(SUM')) {
                     return [[{ total: 1, hoy: 0 }]];
                 }
@@ -298,7 +313,15 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
     assert.equal(terminos[0].vigente_hasta, '2098-12-31');
     assert.equal(terminos.at(-1).dias, 20);
     assert.deepEqual(radicado, copiaRadicado);
-    assert.equal((await pedir('/terminos-legales?tipo_tramite_id=1')).status, 200);
+    const terminosPublicos = await pedir('/terminos-legales?tipo_tramite_id=1', 1);
+    assert.equal(terminosPublicos.status, 200);
+    assert.deepEqual((await terminosPublicos.json()).terminos_legales.map(termino => termino.id), [1]);
+    const terminosAdministrador = await pedir('/terminos-legales?tipo_tramite_id=1', 0);
+    assert.equal(terminosAdministrador.status, 200);
+    assert.deepEqual(
+        new Set((await terminosAdministrador.json()).terminos_legales.map(termino => termino.id)),
+        new Set([1, 3])
+    );
     assert.equal((await pedir('/terminos-legales', 0, 'POST', nuevoTermino)).status, 409);
     assert.equal((await pedir('/tipos-tramite/1/estado', 0, 'PATCH', { activo: 0 })).status, 200);
     assert.equal((await pedir('/terminos-legales', 0, 'POST', { ...nuevoTermino, vigente_desde: '2099-02-01' })).status, 404);

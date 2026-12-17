@@ -76,11 +76,15 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
             async rollback() { rollbacks++; },
             release() {},
             async execute(sql, valores) {
+                if (sql === 'SELECT id FROM dependencias ORDER BY id FOR UPDATE') return [[]];
                 if (sql.includes('FROM usuarios u')) {
                     return [[{
                         id: usuario.id, rol: usuario.rol, dependencia_id: usuario.dependencia_id,
                         activo: cuentaRevocada ? 0 : 1, dependencia_nombre: null
                     }]];
+                }
+                if (sql.includes('FROM dependencias')) {
+                    return [[{ id: 2, nombre: 'Planeacion' }]];
                 }
                 if (sql.includes('SELECT rd.id, rd.dependencia_id, d.nombre')) return [[]];
                 if (sql.includes('SELECT ultimo_numero')) return [[{ ultimo_numero: 0 }]];

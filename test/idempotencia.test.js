@@ -60,17 +60,20 @@ test('reserva usa actor, clave y bloqueo; replay original y conflicto no mutan r
     const llamadas = [];
     const connection = { execute: async (sql, parametros) => {
         llamadas.push({ sql, parametros });
+        if (sql.startsWith('DELETE')) return [{ affectedRows: 0 }];
         return sql.startsWith('INSERT') ? [{ affectedRows: 0 }] :
             [[{ huella: 'huella', respuesta_json: JSON.stringify(respuesta) }]];
     } };
     assert.deepEqual(await reservarIntento(connection, req, 'huella'), respuesta);
-    assert.deepEqual(llamadas[0].parametros, [7, clave, 'huella']);
-    assert.match(llamadas[1].sql, /FOR UPDATE$/);
-    assert.deepEqual(llamadas[1].parametros, [7, clave]);
+    assert.match(llamadas[0].sql, /DELETE FROM intentos_radicacion/);
+    assert.match(llamadas[1].sql, /respuesta_json IS NOT NULL/);
+    assert.deepEqual(llamadas[2].parametros, [7, clave, 'huella']);
+    assert.match(llamadas[3].sql, /FOR UPDATE$/);
+    assert.deepEqual(llamadas[3].parametros, [7, clave]);
     await assert.rejects(buscarIntento(connection, req, 'otra'), error => error.status === 409);
-    assert.deepEqual(llamadas[2].parametros, [7, clave]);
+    assert.deepEqual(llamadas[4].parametros, [7, clave]);
     assert.deepEqual(await buscarIntento(connection, { ...req, usuario: { id: 8 } }, 'huella'), respuesta);
-    assert.equal(llamadas[3].parametros[0], 8);
+    assert.equal(llamadas[5].parametros[0], 8);
 });
 
 test('intento ausente o reservado no inventa confirmacion; resultado corrupto se rechaza', async () => {
@@ -81,6 +84,22 @@ test('intento ausente o reservado no inventa confirmacion; resultado corrupto se
         await assert.rejects(buscarIntento({ execute: async () =>
             [[{ huella: 'h', respuesta_json }]] }, req, 'h'));
     }
+});
+
+test('intento confirmado vencido no hace replay y el intento en curso no vence', async () => {
+    const { intentoVencido } = require('../idempotencia');
+    const haceDosDias = '2026-12-15 12:00:00.000000';
+    const actual = new Date('2026-12-17T12:00:00.000Z');
+    const vencido = await buscarIntento({
+        execute: async () => [[{
+            huella: 'otra-huella',
+            respuesta_json: JSON.stringify({ success: true, radicado: 'RAD-VIEJO' }),
+            creado_en: haceDosDias,
+        }]]
+    }, req, 'huella-nueva');
+    assert.equal(vencido, null);
+    assert.equal(intentoVencido(haceDosDias, actual), true);
+    assert.equal(intentoVencido(undefined, actual), false);
 });
 
 test('confirmacion actualiza exactamente una reserva con respuesta original', async () => {

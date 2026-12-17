@@ -21,7 +21,9 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         else process.env.PORTAL_PIN_ENCRYPTION_KEY = claveAnterior;
     });
     const pool = require('../db');
-    const { crearAccesoPortal, emitirPinPortal, DURACION_TOKEN_MS } = require('../portal-externo');
+    const {
+        crearAccesoPortal, emitirPinPortal, registrarAcuseWeb, DURACION_TOKEN_MS
+    } = require('../portal-externo');
     entorno.registrarPool(pool);
     assert.equal((await pool.query('SELECT DATABASE() AS nombre'))[0][0].nombre, entorno.nombre);
     const [[traslados]] = await pool.execute(
@@ -167,6 +169,8 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     ]);
     assert.equal(Object.hasOwn(autenticado.estado, 'observaciones'), false);
     assert.equal(Object.hasOwn(autenticado.estado, 'usuario_id'), false);
+    assert.equal(Object.hasOwn(autenticado.estado.hitos[1], 'dependencia'), false);
+    assert.equal(Object.hasOwn(autenticado.estado.hitos[1], 'dependencia_destino'), false);
 
     const tokenHeaders = { Origin: 'http://localhost:5173', Authorization: `Bearer ${autenticado.token}` };
     const { crearSesion } = require('../auth');
@@ -313,16 +317,24 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         '2026-12-03 12:00:00',0,1)`, [numeroFisico]);
     const [respuestaFisica] = await pool.execute(
         `INSERT INTO respuestas_radicado(numero_radicado,contenido,usuario_id,fecha_envio)
-         VALUES (?, 'Respuesta para prueba fisica', ?, '2026-12-03 12:01:00')`, [numeroFisico, actor.insertId]
+          VALUES (?, 'Respuesta para prueba fisica', ?, '2026-12-03 12:01:00')`, [numeroFisico, actor.insertId]
     );
+    const rutaFisica = 'respuestas/portal-fisica.pdf';
+    await fs.writeFile(path.join(entorno.uploads, rutaFisica), contenido);
     await pool.execute(
         `INSERT INTO publicaciones_portal_respuesta
             (respuesta_id,numero_radicado,accion,actor_id,actor_nombre,actor_rol,ocurrido_en_utc)
-         VALUES (?,?,'publicada',?,'Actor portal','ventanilla',UTC_TIMESTAMP(6))`,
+          VALUES (?,?,'publicada',?,'Actor portal','ventanilla',UTC_TIMESTAMP(6))`,
         [respuestaFisica.insertId, numeroFisico, actor.insertId]);
+    const [documentoFisico] = await pool.execute(
+        `INSERT INTO documentos_respuesta
+            (respuesta_id,nombre_archivo,ruta_archivo,tipo_mime,tamano_bytes)
+         VALUES (?,'respuesta-fisica.pdf',?,'application/pdf',?)`,
+        [respuestaFisica.insertId, rutaFisica, contenido.length]
+    );
     await pool.execute(
         `INSERT INTO eventos_portal_respuesta(numero_radicado,respuesta_id,tipo,ocurrido_en_utc)
-         VALUES (?,?,'descarga',UTC_TIMESTAMP(6))`, [numeroFisico, respuestaFisica.insertId]);
+          VALUES (?,?,'descarga',UTC_TIMESTAMP(6))`, [numeroFisico, respuestaFisica.insertId]);
     await pool.execute(`INSERT INTO registros_entrega_respuesta
         (respuesta_id,canal,resultado,destinatario,destino,fecha_actuacion_utc,observaciones,
          actor_id,actor_nombre,clave,huella,creado_en_utc)
@@ -335,6 +347,40 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     });
     assert.equal(accesoFisicoHttp.status, 200);
     const estadoFisico = await accesoFisicoHttp.json();
+    const conexionRetiroConcurrente = await pool.getConnection();
+    let descargaEsperando;
+    try {
+        await conexionRetiroConcurrente.beginTransaction();
+        await conexionRetiroConcurrente.execute(
+            'SELECT numero_radicado FROM radicados WHERE numero_radicado=? FOR UPDATE',
+            [numeroFisico]
+        );
+        descargaEsperando = fetch(
+            `${base}/api/public/portal/respuesta/${documentoFisico.insertId}`,
+            { headers: { Origin: headers.Origin, Authorization: `Bearer ${estadoFisico.token}` } }
+        );
+        await new Promise(resolve => setImmediate(resolve));
+        await conexionRetiroConcurrente.execute(
+            `INSERT INTO publicaciones_portal_respuesta
+                (respuesta_id,numero_radicado,accion,actor_id,actor_nombre,actor_rol,ocurrido_en_utc)
+             VALUES (?,?,'retirada',?,'Actor portal','ventanilla',UTC_TIMESTAMP(6))`,
+            [respuestaFisica.insertId, numeroFisico, actor.insertId]
+        );
+        await conexionRetiroConcurrente.commit();
+        const descargaTrasRetiro = await descargaEsperando;
+        assert.equal(descargaTrasRetiro.status, 404);
+        const [[eventosTrasRetiro]] = await pool.execute(
+            `SELECT COUNT(*) AS total FROM eventos_portal_respuesta
+             WHERE respuesta_id=? AND documento_id=? AND tipo='descarga'`,
+            [respuestaFisica.insertId, documentoFisico.insertId]
+        );
+        assert.equal(Number(eventosTrasRetiro.total), 0);
+    } finally {
+        if (conexionRetiroConcurrente) {
+            try { await conexionRetiroConcurrente.rollback(); } catch { /* ya confirmada */ }
+            conexionRetiroConcurrente.release();
+        }
+    }
     const acuseFisico = await fetch(`${base}/api/public/portal/acuse`, {
         method: 'POST',
         headers: { Origin: headers.Origin, Authorization: `Bearer ${estadoFisico.token}`, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
@@ -596,4 +642,31 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         headers: tokenHeaders
     });
     assert.equal(tokenTrasRotacion.status, 401);
+    const documentoTrasRotacion = await fetch(
+        `${base}/api/public/portal/respuesta/${documento[0][0].id}`, { headers: tokenHeaders }
+    );
+    assert.equal(documentoTrasRotacion.status, 401);
+    const acuseTrasRotacion = await fetch(`${base}/api/public/portal/acuse`, {
+        method: 'POST',
+        headers: { ...tokenHeaders, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+        body: JSON.stringify({ actor_tipo: 'ciudadano', confirmado: true })
+    });
+    assert.equal(acuseTrasRotacion.status, 401);
+    const conexionVersionObsoleta = await pool.getConnection();
+    try {
+        await conexionVersionObsoleta.beginTransaction();
+        await assert.rejects(
+            registrarAcuseWeb(conexionVersionObsoleta, numero, {
+                clave: randomUUID(), actorTipo: 'ciudadano'
+            }, 1),
+            error => error.status === 401
+        );
+        await conexionVersionObsoleta.rollback();
+    } finally {
+        conexionVersionObsoleta.release();
+    }
+    const [[conteoTrasVersionObsoleta]] = await pool.execute(
+        'SELECT COUNT(*) AS total FROM entregas_web_ciudadano WHERE numero_radicado=?', [numero]
+    );
+    assert.equal(Number(conteoTrasVersionObsoleta.total), 1);
 });

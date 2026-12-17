@@ -72,6 +72,7 @@ function validarRegistro(body) {
     if (body?.version === '2') {
         const permitidos = ['version', 'clave', 'canal', 'resultado', 'destinatario', 'destino', 'observaciones', 'documentos_respuesta'];
         if (Object.keys(body).some(k => !permitidos.includes(k))) throw fallo(400, 'Campos de entrega no permitidos; la fecha es automatica.');
+        if (typeof body.documentos_respuesta !== 'string') throw fallo(400, 'Seleccion de documentos invalida.');
         let documentos;
         try { documentos = JSON.parse(body.documentos_respuesta); }
         catch { throw fallo(400, 'Seleccion de documentos invalida.'); }

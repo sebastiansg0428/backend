@@ -135,7 +135,12 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
         form.append('x[4294967294]', 'valor');
         form.append('archivos', new Blob([pdfClasico], { type: 'application/pdf' }), 'adjunto.pdf');
         const respuesta = await fetch(url + '/api/radicados', {
-            method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Idempotency-Key': 'd2776230-9bfc-4679-a50e-96fc2f80b432'
+            },
+            body: form
         });
         assert.equal(respuesta.status, 400);
         assert.match((await respuesta.json()).message, /campos y límites/i);

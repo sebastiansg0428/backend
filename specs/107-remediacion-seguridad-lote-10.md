@@ -1,7 +1,7 @@
 ---
 id: SEC-107
 title: Remediación de seguridad multipart e idempotencia, lote 10
-status: proposed
+status: completed
 risk: high
 repositories:
   - backend
@@ -115,6 +115,48 @@ pruebas muestran que el tamaño textual permitido por Multer no es suficiente
 para mantener acotado el análisis JSON, se deberá aprobar por separado un
 límite explícito de bytes para `documentos_respuesta`; no se inventa ese límite
 en este lote.
+
+# Evidencia de ejecución
+
+- `entregas-respuesta.js`, `test/entregas.test.js` y `test/adjuntos.test.js`
+  fueron modificados únicamente para aplicar la validación de tipo y cubrir
+  el rechazo temprano con `Idempotency-Key`.
+- `node --check entregas-respuesta.js`, `node --check pdf-adjuntos.js`,
+  `node --check server.js`, `node --check test/entregas.test.js` y
+  `node --check test/adjuntos.test.js`: aprobados.
+- Pruebas dirigidas ejecutadas con `NODE_ENV=test` y
+  `DB_NAME=ventanilla_sec107_test`: 58 aprobadas, 0 fallidas y 0 omitidas.
+  La base se indicó explícitamente como temporal y no se ejecutaron pruebas
+  MySQL de integración.
+- `npm run test:loopback`: aprobado en `127.0.0.1`.
+- `npm run specs:check`: 0 errores; permanecen advertencias legacy existentes.
+- `git diff --check`: aprobado.
+- La suite general `npm test` terminó con 325 aprobadas, 13 omitidas y 0
+  fallidas. Su corrida inicial utilizó `NODE_ENV=development` con la
+  configuración local predeterminada, por lo que ese resultado se conserva
+  como evidencia funcional de regresión, pero no como evidencia de aislamiento
+  de base de datos.
+
+## Revisión manual
+
+El 17 de diciembre de 2026 se verificó en entorno local, sin producción, con
+sesiones autenticadas de Administrador y Ventanilla:
+
+- La solicitud multipart con el campo `x[4294967294]` respondió `400`.
+- La respuesta mostró únicamente el mensaje genérico sobre campos y límites.
+- La solicitud incluyó `Idempotency-Key` y no permitió avanzar a la lógica de
+  creación del radicado.
+- La bandeja no mostró un radicado nuevo derivado de la prueba.
+- No se observaron rutas físicas, tokens, consultas SQL ni datos sensibles en
+  la respuesta.
+
+Las capturas aportadas muestran explícitamente la sesión de Administrador y la
+respuesta genérica. El resultado equivalente de Ventanilla fue reportado
+durante la misma revisión.
+
+La carga válida y el rechazo temprano también quedaron cubiertos por las
+pruebas automatizadas dirigidas, que terminaron con 58 aprobadas y 0 fallidas.
+La implementación, las pruebas y la revisión humana quedan completadas.
 
 # Rollback
 

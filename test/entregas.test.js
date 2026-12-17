@@ -35,6 +35,19 @@ test('contrato 2 rechaza fecha cliente, valida y canoniza IDs/hash sin generar t
     ]) assert.throws(() => validarRegistro({ ...body, ...cambios }), { status: 400 });
 });
 
+test('contrato 2 rechaza documentos no textuales antes de llamar a JSON.parse', () => {
+    const { fecha_actuacion, ...base } = datos();
+    const body = { ...base, version: '2', documentos_respuesta: { toString: () => '[]' } };
+    const parseOriginal = JSON.parse;
+    JSON.parse = () => { throw new Error('JSON.parse no debe ejecutarse'); };
+    try {
+        assert.throws(() => validarRegistro(body), error =>
+            error.status === 400 && error.message === 'Seleccion de documentos invalida.');
+    } finally {
+        JSON.parse = parseOriginal;
+    }
+});
+
 test('contrato 3 conserva fecha real Bogota-UTC con segundos y justificacion sin alterar contrato2', () => {
     const body = { ...datos(), version: '3', documentos_respuesta: '[]',
         fecha_actuacion: '2026-01-05T23:59:37', justificacion_fecha_anterior: ' Explicacion de la fecha. ' };

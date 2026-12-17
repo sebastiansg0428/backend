@@ -24,6 +24,33 @@ test('migracion 023 conserva tipo e intercalacion historicos sin alterar radicad
     }), /no es compatible/);
 });
 
+test('listado de traslados rechaza paginacion ausente o extrema antes de abrir una transaccion', async t => {
+    const usuario = {
+        id: 8810, nombre: 'Paginacion fixture', rol: 'funcionario',
+        dependencia_id: 3, dependencia_nombre: 'Planeacion', activo: 1,
+        password: 'hash-de-prueba'
+    };
+    const token = crearSesion(usuario.id, usuario.password);
+    t.after(() => revocarSesiones(usuario.id));
+    t.mock.method(pool, 'execute', async sql => {
+        if (sql.includes('FROM usuarios u')) return [[usuario]];
+        throw new Error(`No debe consultar traslados: ${sql}`);
+    });
+    t.mock.method(pool, 'getConnection', async () => {
+        throw new Error('No debe abrir una transaccion para paginacion invalida.');
+    });
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const base = `http://127.0.0.1:${server.address().port}/api/traslados`;
+    const headers = { Authorization: `Bearer ${token}` };
+    for (const ruta of ['', '?pagina=402']) {
+        const respuesta = await fetch(base + ruta, { headers });
+        assert.equal(respuesta.status, 422);
+        assert.match((await respuesta.json()).message, /paginación|pagina/i);
+    }
+});
+
 test('catalogo de destinos de traslado: roles, activas y errores sin ampliar catalogo general', async t => {
     const usuarios = [
         { id: 8811, nombre: 'Funcionario fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Planeacion', activo: 1 },

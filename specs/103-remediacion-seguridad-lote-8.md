@@ -127,5 +127,7 @@ diciembre de 2026.
   `GET /api/radicados?pagina=1&limite=25&alcance_dependencia=todos&dependencia_busqueda_id=1`
   respondió `403` con el mensaje seguro de restricción por rol. No se devolvió
   información de radicados en esa solicitud.
-- La auditoría incremental contra el baseline no se ejecutó por decisión
-  aprobada. Queda pendiente hasta revisar y ajustar los lotes restantes.
+- La auditoría incremental contra el baseline se ejecutará posteriormente, una
+  vez corregida o ajustada la mayor parte de los hallazgos de la auditoría de
+  seguridad realizada previamente. Esta actividad queda fuera del alcance del
+  Lote 8 y no afecta su estado completado.

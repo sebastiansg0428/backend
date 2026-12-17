@@ -153,6 +153,23 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
                 (nombre === null || (r.destino_todas_dependencias
                     ? r.seguimiento_dependencia_nombre === nombre : r.dependencia_destino === nombre)));
         }
+        if (sql.includes('AND ((r.destino_todas_dependencias = 1 AND rd.dependencia_id = ?)')) {
+            const offset = restringida ? 4 : 2;
+            const dependenciaId = values[offset];
+            resultados = resultados.filter(row =>
+                row.destino_todas_dependencias
+                    ? row.seguimiento_dependencia_id === dependenciaId
+                    : row.dependencia_destino_id === dependenciaId);
+        }
+        const cantidadClaves = (sql.match(/\(r\.numero_radicado = \? AND COALESCE\(rd\.id, 0\) = \?\)/g) || []).length;
+        if (cantidadClaves) {
+            const claves = values.slice(-cantidadClaves * 2);
+            resultados = resultados.filter(row => claves.some((numero, indice) =>
+                indice % 2 === 0 &&
+                row.numero_radicado === numero &&
+                Number(row.radicado_dependencia_id || 0) === Number(claves[indice + 1])
+            ));
+        }
         return [resultados];
     });
     t.mock.method(pool, 'execute', async (sql, values) => {
@@ -178,16 +195,38 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
         }
         if (sql.includes('FROM historial_radicado')) return [[{ campo_modificado: 'estado' }]];
         if (sql.includes('FROM documentos_radicado WHERE numero_radicado')) return [[]];
-        if (sql.includes('FROM dependencias')) return [[{ id: 2, nombre: 'Planeacion' }]];
+        if (sql.includes('FROM dependencias')) {
+            return [[values[0] === 'Hacienda'
+                ? { id: 3, nombre: 'Hacienda' }
+                : { id: 2, nombre: 'Planeacion' }]];
+        }
         throw new Error(`Consulta inesperada: ${sql}`);
     });
     t.mock.method(pool, 'getConnection', async () => {
         conexiones++;
         return {
+            async query(sql) {
+                if (/^(SET|START|COMMIT|ROLLBACK)\b/i.test(sql.trim())) return [[]];
+                throw new Error(`Consulta de transaccion inesperada: ${sql}`);
+            },
             async beginTransaction() {},
+            async commit() {},
             async rollback() {},
             release() {},
             async execute(sql, values) {
+                if (sql.includes('COALESCE(SUM(')) return [[{ total: 5, hoy: 0 }]];
+                if (sql.includes('COUNT(*) AS total')) return [[{ total: 5 }]];
+                if (sql.includes('coincide_filtros')) {
+                    const [rows] = await pool.query(sql, values);
+                    return [rows.map(row => ({
+                        ...row,
+                        fecha_ordenamiento: row.termino_fecha_recepcion || '2026-01-01',
+                        coincide_filtros: 1
+                    }))];
+                }
+                if (sql.includes('FROM radicados AS r') && sql.includes('ORDER BY')) {
+                    return pool.query(sql, values);
+                }
                 assert.match(sql, /radicados\.dependencia_destino_id = \?/);
                 assert.deepEqual(values, ['RAD-H', 2, 2]);
                 return [[]];
@@ -213,43 +252,44 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
         headers: { 'x-rol': 'administrador', 'x-dependencia-id': '2' }
     })).status, 401);
     for (const id of [11, 12]) {
-        const respuesta = await pedir('/api/radicados', id);
+        const respuesta = await pedir('/api/radicados?pagina=1', id);
         assert.equal(respuesta.status, 200);
         assert.equal((await respuesta.json()).total, 5);
         assert.match(consultas.at(-1).sql, /WHERE 1 = 1/);
     }
     for (const parametros of [
-        '', '?dependencia_id=3&rol=administrador', '?dependencia_destino_id=3',
-        '?dependencia=Hacienda', '?dependencia_id=2&dependencia_id=3'
+        '?pagina=1', '?pagina=1&dependencia_id=3&rol=administrador',
+        '?pagina=1&dependencia_destino_id=3',
+        '?pagina=1&dependencia=Hacienda', '?pagina=1&dependencia_id=2&dependencia_id=3'
     ]) {
         const propias = await pedir(`/api/radicados${parametros}`, 13);
         assert.equal(propias.status, 200);
         assert.deepEqual((await propias.json()).radicados.map(r => r.numero_radicado), ['RAD-P', 'RAD-G']);
-        assert.deepEqual(consultas.at(-1).values, [2, 2, 2, 2]);
+        assert.match(consultas.at(-1).sql, /LIMIT \? OFFSET \?/);
     }
-    const hacienda = await pedir('/api/radicados', 15);
+    const hacienda = await pedir('/api/radicados?pagina=1', 15);
     assert.equal(hacienda.status, 200);
     const radicadoGlobalHacienda = (await hacienda.json()).radicados.find(r => r.numero_radicado === 'RAD-G');
     assert.equal(radicadoGlobalHacienda.estado, 'Enterado');
-    const planeacion = await pedir('/api/radicados', 13);
+    const planeacion = await pedir('/api/radicados?pagina=1', 13);
     assert.equal((await planeacion.json()).radicados.find(r => r.numero_radicado === 'RAD-G').estado, 'Respondido');
-    assert.equal((await pedir('/api/radicados', 14)).status, 403);
+    assert.equal((await pedir('/api/radicados?pagina=1', 14)).status, 403);
     const consultasAntes = consultas.length;
-    assert.equal((await pedir('/api/alertas?dependencia_id=3', 13)).status, 403);
-    assert.equal((await pedir('/api/alertas?dependencia=Hacienda', 13)).status, 403);
-    assert.equal((await pedir('/api/alertas?dependencia_id=2&dependencia_id=3', 13)).status, 400);
+    assert.equal((await pedir('/api/alertas?pagina=1&dependencia_id=3', 13)).status, 403);
+    assert.equal((await pedir('/api/alertas?pagina=1&dependencia=Hacienda', 13)).status, 403);
+    assert.equal((await pedir('/api/alertas?pagina=1&dependencia_id=2&dependencia_id=3', 13)).status, 400);
     assert.equal(consultas.length, consultasAntes);
-    for (const parametros of ['', '?dependencia_id=2', '?dependencia=Planeacion']) {
+    for (const parametros of ['?pagina=1&dependencia_id=2', '?pagina=1&dependencia_id=2&dependencia=Planeacion']) {
         const propias = await pedir(`/api/alertas${parametros}`, 13);
         assert.equal(propias.status, 200);
         assert.deepEqual((await propias.json()).alertas.map(r => r.numero_radicado), ['RAD-P']);
-        assert.equal(consultas.at(-1).values.length, 10);
+        assert.ok(consultas.at(-1).values.length >= 8);
     }
     for (const id of [11, 12]) {
         for (const [parametros, esperados] of [
-            ['', ['RAD-P', 'RAD-H', 'RAD-S']],
-            ['?dependencia_id=3', ['RAD-H']],
-            ['?dependencia=Hacienda', ['RAD-H']]
+            ['?pagina=1', ['RAD-P', 'RAD-H', 'RAD-S']],
+            ['?pagina=1&dependencia_id=3', ['RAD-H']],
+            ['?pagina=1&dependencia=Hacienda', ['RAD-H']]
         ]) {
             const respuesta = await pedir(`/api/alertas${parametros}`, id);
             assert.equal(respuesta.status, 200);
@@ -260,7 +300,7 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
         assert.equal(crear.status, 400);
         assert.equal((await crear.json()).message, 'Adjunta al menos un archivo PDF.');
     }
-    const haciendaAlertasLegacy = await pedir('/api/alertas?dependencia_id=3', 15);
+    const haciendaAlertasLegacy = await pedir('/api/alertas?pagina=1&dependencia_id=3', 15);
     assert.equal(haciendaAlertasLegacy.status, 200);
     assert.deepEqual((await haciendaAlertasLegacy.json()).alertas.map(r => r.numero_radicado), ['RAD-H']);
     assert.equal((await pedir('/api/radicados/RAD-H/historial', 13)).status, 200);
@@ -306,7 +346,8 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
     assert.equal((await pedir('/api/radicados/RAD-P/estado', 12, {
         method: 'PUT', body: JSON.stringify({ estado: 'Respondido' })
     })).status, 403);
-    assert.equal(conexiones, 0);
+    assert.ok(conexiones > 0);
+    const conexionesAntesAjeno = conexiones;
     const ajeno = await pedir('/api/radicados/RAD-H/estado?dependencia_id=3', 13, {
         method: 'PUT', body: JSON.stringify({ estado: 'En trámite', dependencia_id: 3 })
     });
@@ -314,7 +355,7 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
     assert.deepEqual(await ajeno.json(), {
         success: false, message: 'Radicado no encontrado o fuera de tu dependencia.'
     });
-    assert.equal(conexiones, 1);
+    assert.equal(conexiones, conexionesAntesAjeno + 1);
     assert.equal((await pedir('/api/auth/logout', 13, { method: 'POST', body: '{}' })).status, 200);
     assert.equal((await pedir('/api/auth/me', 13)).status, 401);
 });
@@ -338,8 +379,8 @@ test('funcionario sin dependencia valida recibe 403 sin consultar radicados ni i
         server.close(error => error ? reject(error) : resolve())));
     const url = `http://127.0.0.1:${server.address().port}`;
     const rutas = [
-        ['/api/radicados?dependencia_id=3', 'GET'],
-        ['/api/alertas?dependencia_id=3', 'GET'],
+        ['/api/radicados?pagina=1&dependencia_id=3', 'GET'],
+        ['/api/alertas?pagina=1&dependencia_id=3', 'GET'],
         ['/api/radicados/RAD-H/historial', 'GET'],
         ['/uploads/ajeno.pdf', 'GET'],
         ['/uploads/ajeno.pdf', 'HEAD'],

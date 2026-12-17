@@ -14,8 +14,7 @@ const { normalizarTexto, obtenerTiempoRespuesta } = require('./plazos');
 const { obtenerEstadoEditable, requiereRespuesta, esEstadoFinal } = require('./estados');
 const { clasificarTipoTramite } = require('./comunicaciones');
 const {
-    opcionesConsulta, consultarPagina, presentarAlertaEnFecha,
-    esAsignacionGlobalEnteradaNoResponsable, validarAlcanceDependencia
+    opcionesConsulta, consultarPagina, validarAlcanceDependencia
 } = require('./consulta-radicados');
 const { presentarRadicado } = require('./presentacion-radicado');
 const { validarClave, huellaSolicitud, buscarIntento, reservarIntento, confirmarIntento } = require('./idempotencia');
@@ -1137,8 +1136,10 @@ app.get('/api/radicados', async (req, res) => {
         try {
             opciones = opcionesConsulta(req.query);
         } catch (error) {
-            if (!(error instanceof TypeError)) throw error;
-            return responderError(res, 400, error.message);
+            if (error instanceof TypeError || error.code === 'PAGINACION_EXCESIVA') {
+                return responderError(res, error.status || 400, error.message);
+            }
+            throw error;
         }
         const errorAlcance = validarAlcanceDependencia(req.usuario, opciones);
         if (errorAlcance) {
@@ -1160,70 +1161,7 @@ app.get('/api/radicados', async (req, res) => {
             return responderError(res, 500, 'Error interno al obtener los radicados.');
         }
     }
-    const claseSolicitada = req.query.tipo_comunicacion;
-    if (claseSolicitada !== undefined &&
-        (typeof claseSolicitada !== 'string' ||
-            !['interna', 'externa'].includes(claseSolicitada.trim().toLowerCase()))) {
-        return responderError(res, 400, 'tipo_comunicacion debe ser Interna o Externa.');
-    }
-    try {
-        const filtro = filtroDependencia(req.usuario);
-        const claseNormalizada = typeof claseSolicitada === 'string'
-            ? claseSolicitada.trim().toLowerCase()
-            : null;
-        const filtroClase = claseNormalizada === 'interna'
-            ? `AND EXISTS (
-                   SELECT 1 FROM comunicaciones_internas AS ci
-                   WHERE ci.numero_radicado = r.numero_radicado
-               )`
-            : claseNormalizada === 'externa'
-                ? `AND EXISTS (
-                       SELECT 1 FROM comunicaciones_externas AS ce
-                       WHERE ce.numero_radicado = r.numero_radicado
-                   )`
-                : '';
-        const dependenciaSeguimiento = req.usuario.rol === 'funcionario'
-            ? req.usuario.dependencia_id : null;
-        const [rows] = await pool.query(
-            `SELECT r.*,
-                    rd.id AS radicado_dependencia_id,
-                    rd.dependencia_id AS seguimiento_dependencia_id,
-                    d.nombre AS seguimiento_dependencia_nombre,
-                    rd.estado AS seguimiento_estado,
-                    rd.fecha_respuesta AS seguimiento_fecha_respuesta,
-                    rd.fecha_enterado AS seguimiento_fecha_enterado,
-                    rt.fecha_recepcion AS termino_fecha_recepcion,
-                    rt.termino_dias_aplicado AS termino_dias,
-                    rt.tipo_dias_aplicado AS termino_tipo_dias,
-                    rt.fundamento_legal_aplicado AS termino_fundamento,
-                    rt.fecha_limite_inicial AS termino_fecha_limite_inicial,
-                    rt.fecha_limite_actual AS termino_fecha_limite_actual,
-                    rt.fecha_respuesta AS termino_fecha_respuesta,
-                    t.nombre AS termino_nombre_tramite,
-                    t.codigo AS termino_codigo_tramite
-             FROM radicados AS r
-             LEFT JOIN radicado_dependencias rd
-               ON rd.numero_radicado = r.numero_radicado
-              AND r.destino_todas_dependencias = 1
-              AND (? IS NULL OR rd.dependencia_id = ?)
-             LEFT JOIN dependencias d ON d.id = rd.dependencia_id
-             LEFT JOIN radicado_terminos AS rt ON rt.numero_radicado = r.numero_radicado
-             LEFT JOIN tipos_tramite AS t ON t.id = rt.tipo_tramite_id
-             WHERE ${filtro.sql}
-               ${filtroClase}
-             ORDER BY COALESCE(r.fecha_hora_recepcion, r.fecha_creacion) DESC`,
-            [dependenciaSeguimiento, dependenciaSeguimiento, ...filtro.valores]
-        );
-
-        return res.status(200).json({
-            success: true,
-            total: rows.length,
-            radicados: rows.map(presentarRadicado)
-        });
-    } catch (error) {
-        console.error("❌ Error al consultar radicados:", error);
-        return responderError(res, 500, 'Error interno al obtener los radicados.');
-    }
+    return responderError(res, 422, 'La consulta requiere el parámetro pagina.');
 });
 
 app.patch(
@@ -1342,16 +1280,47 @@ app.get('/api/radicados/:numero_radicado/seguimiento-global', autorizarRadicado,
 app.get('/api/alertas', async (req, res) => {
     if (req.query.pagina !== undefined) {
         let opciones;
-        const dependenciaId = Number(req.query.dependencia_id);
+        let dependenciaId = null;
+        const dependenciaNombre = req.query.dependencia;
         try {
             opciones = opcionesConsulta(req.query);
-            if (typeof req.query.dependencia_id !== 'string' ||
-                !/^[1-9]\d*$/.test(req.query.dependencia_id) || !Number.isSafeInteger(dependenciaId)) {
+            if (dependenciaNombre !== undefined &&
+                (typeof dependenciaNombre !== 'string' || !dependenciaNombre.trim())) {
+                throw new TypeError('dependencia debe ser un texto no vacío.');
+            }
+            if (req.query.dependencia_id !== undefined &&
+                (typeof req.query.dependencia_id !== 'string' ||
+                    !/^[1-9]\d*$/.test(req.query.dependencia_id) ||
+                    !Number.isSafeInteger(Number(req.query.dependencia_id)))) {
                 throw new TypeError('dependencia_id debe ser un entero positivo.');
             }
+            if (req.query.dependencia_id !== undefined) dependenciaId = Number(req.query.dependencia_id);
+            if (req.usuario.rol === 'funcionario') {
+                if (dependenciaNombre !== undefined &&
+                    dependenciaNombre.trim() !== req.usuario.dependencia_nombre) {
+                    return responderError(res, 403, 'Solo puedes consultar alertas de tu dependencia.');
+                }
+                if (dependenciaId === null && dependenciaNombre !== undefined) {
+                    dependenciaId = req.usuario.dependencia_id;
+                }
+                if (dependenciaId === null) {
+                    throw new TypeError('dependencia_id debe ser un entero positivo.');
+                }
+            } else if (dependenciaId === null && dependenciaNombre !== undefined) {
+                const [dependencias] = await pool.execute(
+                    'SELECT id FROM dependencias WHERE nombre = ? AND activo = 1',
+                    [dependenciaNombre.trim()]
+                );
+                if (!dependencias.length) {
+                    return responderError(res, 400, 'La dependencia no existe o está inactiva.');
+                }
+                dependenciaId = Number(dependencias[0].id);
+            }
         } catch (error) {
-            if (!(error instanceof TypeError)) throw error;
-            return responderError(res, 400, error.message);
+            if (error instanceof TypeError || error.code === 'PAGINACION_EXCESIVA') {
+                return responderError(res, error.status || 400, error.message);
+            }
+            throw error;
         }
         const errorAlcance = validarAlcanceDependencia(req.usuario, opciones);
         if (errorAlcance) {
@@ -1370,69 +1339,7 @@ app.get('/api/alertas', async (req, res) => {
             return responderError(res, 500, 'Error interno al consultar alertas.');
         }
     }
-    try {
-        const filtro = filtroDependencia(req.usuario);
-        const esFuncionario = req.usuario.rol === 'funcionario';
-        const dependenciaId = req.query.dependencia_id === undefined
-            ? null : Number(req.query.dependencia_id);
-        if (dependenciaId !== null && (!Number.isInteger(dependenciaId) || dependenciaId < 1)) {
-            return responderError(res, 400, 'dependencia_id debe ser un entero positivo.');
-        }
-        if (esFuncionario &&
-            ((dependenciaId !== null && dependenciaId !== req.usuario.dependencia_id) ||
-                (req.query.dependencia !== undefined && req.query.dependencia !== req.usuario.dependencia_nombre))) {
-            return responderError(res, 403, 'Solo puedes consultar alertas de tu dependencia.');
-        }
-        const dependenciaFiltroId = esFuncionario ? req.usuario.dependencia_id : dependenciaId;
-        const dependenciaFiltroNombre = esFuncionario ? null : (req.query.dependencia || null);
-        const [rows] = await pool.query(
-            `SELECT r.*,
-                    rd.id AS radicado_dependencia_id,
-                    rd.dependencia_id AS seguimiento_dependencia_id,
-                    d.nombre AS seguimiento_dependencia_nombre,
-                    rd.estado AS seguimiento_estado,
-                    rd.fecha_respuesta AS seguimiento_fecha_respuesta,
-                    rd.fecha_enterado AS seguimiento_fecha_enterado,
-                    rt.fecha_recepcion AS termino_fecha_recepcion,
-                    rt.termino_dias_aplicado AS termino_dias,
-                    rt.tipo_dias_aplicado AS termino_tipo_dias,
-                    rt.fundamento_legal_aplicado AS termino_fundamento,
-                    rt.fecha_limite_inicial AS termino_fecha_limite_inicial,
-                    rt.fecha_limite_actual AS termino_fecha_limite_actual,
-                    rt.fecha_respuesta AS termino_fecha_respuesta,
-                    t.nombre AS termino_nombre_tramite,
-                    t.codigo AS termino_codigo_tramite
-             FROM radicados AS r
-             LEFT JOIN radicado_dependencias rd
-               ON rd.numero_radicado = r.numero_radicado
-              AND r.destino_todas_dependencias = 1
-              AND (? IS NULL OR rd.dependencia_id = ?)
-             LEFT JOIN dependencias d ON d.id = rd.dependencia_id
-             LEFT JOIN radicado_terminos AS rt ON rt.numero_radicado = r.numero_radicado
-             LEFT JOIN tipos_tramite AS t ON t.id = rt.tipo_tramite_id
-             WHERE ${filtro.sql}
-               AND (? IS NULL OR (r.destino_todas_dependencias = 1 AND rd.dependencia_id = ?) OR
-                    (r.destino_todas_dependencias = 0 AND r.dependencia_destino_id = ?))
-               AND (? IS NULL OR (r.destino_todas_dependencias = 1 AND d.nombre = ?) OR
-                    (r.destino_todas_dependencias = 0 AND r.dependencia_destino = ?))
-             ORDER BY COALESCE(r.fecha_hora_recepcion, r.fecha_creacion) DESC`,
-            [
-                dependenciaFiltroId, dependenciaFiltroId,
-                ...filtro.valores,
-                dependenciaFiltroId, dependenciaFiltroId, dependenciaFiltroId,
-                dependenciaFiltroNombre, dependenciaFiltroNombre, dependenciaFiltroNombre
-            ]
-        );
-        const ahora = new Date();
-        const alertas = rows
-            .filter(row => !esAsignacionGlobalEnteradaNoResponsable(row))
-            .map(row => presentarAlertaEnFecha(row, ahora))
-            .filter(({ semaforo }) => ['alerta', 'vencido'].includes(semaforo.nivel));
-        return res.json({ success: true, total: alertas.length, alertas });
-    } catch (error) {
-        console.error('Error al consultar alertas de términos:', error);
-        return responderError(res, 500, 'Error interno al consultar alertas.');
-    }
+    return responderError(res, 422, 'La consulta requiere el parámetro pagina.');
 });
 
 app.get('/api/radicados/:numero_radicado/historial', autorizarRadicado, async (req, res) => {

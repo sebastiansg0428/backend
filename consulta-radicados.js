@@ -3,6 +3,7 @@ const { agregarDias, obtenerFechaLocal } = require('./semaforo');
 const { revertirTrasError } = require('./transacciones');
 const { presentarRadicadoEnFecha } = require('./presentacion-radicado');
 const { esGlobalConRespuesta, resumirAsignaciones } = require('./globales');
+const { paginaSegura, tamanoPagina } = require('./paginacion-segura');
 
 const FROM = `FROM radicados AS r
     LEFT JOIN radicado_dependencias rd
@@ -106,16 +107,8 @@ function esAsignacionGlobalEnteradaNoResponsable(row) {
 }
 
 function opcionesConsulta(query) {
-    const entero = (campo, defecto, maximo) => {
-        const valor = query[campo] ?? String(defecto);
-        if (typeof valor !== 'string' || !/^[1-9]\d*$/.test(valor) ||
-            !Number.isSafeInteger(Number(valor)) || Number(valor) > maximo) {
-            throw new TypeError(`${campo} debe ser un entero entre 1 y ${maximo}.`);
-        }
-        return Number(valor);
-    };
-    const pagina = entero('pagina', 1, 1000000);
-    const limite = entero('limite', 25, 100);
+    const limite = tamanoPagina(query.limite);
+    const pagina = paginaSegura(query.pagina, { tamano: limite });
     const booleano = campo => {
         if (query[campo] === undefined) return false;
         if (!['0', '1'].includes(query[campo])) throw new TypeError(`${campo} debe ser 0 o 1.`);

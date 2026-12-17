@@ -6,6 +6,7 @@ const { registrarEventoRadicado } = require('./audit-log');
 const { revertirTrasError } = require('./transacciones');
 const { performance } = require('node:perf_hooks');
 const { crearGuardiaEstructura, errorEstructura, esErrorEstructural } = require('./estructura-interna');
+const { paginaSegura } = require('./paginacion-segura');
 const estructura = crearGuardiaEstructura(verificar);
 
 const fallo = (status, message) => Object.assign(new Error(message), { status });
@@ -81,10 +82,9 @@ function crearRouterInternas(uploadDir) {
         let c;
         try {
             if (req.usuario.rol !== 'funcionario') throw fallo(403, 'La bandeja corresponde a la dependencia de origen.');
+            const pagina = paginaSegura(req.query.pagina);
             const [dependencia] = await pool.execute('SELECT id FROM dependencias WHERE id=? AND activo=1', [req.usuario.dependencia_id]);
             if (!dependencia.length) throw fallo(403, 'La dependencia de origen esta inactiva.');
-            const pagina = id(req.query.pagina ?? 1);
-            if (pagina > 1000000) throw fallo(400, 'Pagina fuera de rango.');
             const estado = req.query.estado ?? 'todas';
             if (!['todas', 'pendientes', 'leidas'].includes(estado)) throw fallo(400, 'Filtro de lectura invalido.');
             c = await pool.getConnection();

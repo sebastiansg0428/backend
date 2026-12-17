@@ -167,7 +167,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
             assert.equal((await pedir(0, `/api/radicados/${await radicar(opciones)}/traslados`, datosSolicitud())).status, 409);
         }
         assert.equal((await pedir(0, '/api/traslados?pagina=0')).status, 400);
-        assert.equal((await pedir(0, '/api/traslados?estado=otro')).status, 400);
+        assert.equal((await pedir(0, '/api/traslados?pagina=1&estado=otro')).status, 400);
     });
 
     await t.test('aprueba una sola vez, preserva todo el expediente y limita al origen en cada superficie', async () => {
@@ -204,7 +204,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
             const resultado = await (await pedir(actor, `/api/radicados?pagina=1&busqueda=${numero}`)).json();
             assert.equal(resultado.total, actor === 0 ? 0 : 1);
         }
-        const legado = await (await pedir(0, '/api/radicados')).json();
+        const legado = await (await pedir(0, '/api/radicados?pagina=1')).json();
         assert.equal(legado.radicados.some(r => r.numero_radicado === numero), false);
         const alertas = await (await pedir(0, `/api/alertas?pagina=1&dependencia_id=${dependencias[0]}`)).json();
         assert.equal(JSON.stringify(alertas).includes(numero), false);
@@ -815,7 +815,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal((await responder(0, n)).status, 503);
         const [[r]] = await pool.execute('SELECT COUNT(*) AS n FROM respuestas_radicado WHERE numero_radicado=?', [n]);
         assert.equal(Number(r.n), 0);
-        assert.equal((await pedir(1, '/api/respuestas-internas')).status, 503);
+        assert.equal((await pedir(1, '/api/respuestas-internas?pagina=1')).status, 503);
         assert.equal((await responder(0, await radicar())).status, 201);
     });
     await t.test('027 incorpora historico sin lectura, verifica cobertura y no necesita 026', async () => {
@@ -831,7 +831,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         } finally {
             await pool.query('RENAME TABLE fixture_confirmacion_oculta TO entregas_confirmacion, fixture_origen_oculto TO documentos_entrega_origen');
         }
-        const h = await (await pedir(1, '/api/respuestas-internas')).json();
+        const h = await (await pedir(1, '/api/respuestas-internas?pagina=1')).json();
         assert.equal(h.registros.length, 1);
         assert.equal(h.registros[0].historica, 1);
         assert.equal(h.registros[0].disponible_en_utc, null);
@@ -848,7 +848,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal((await responder(1, n)).status, 404);
         const respuestas = await Promise.all([responder(0, n), responder(0, n)]);
         assert.deepEqual(respuestas.map(r => r.status).sort(), [201, 409]);
-        const origen = await (await pedir(1, '/api/respuestas-internas')).json();
+        const origen = await (await pedir(1, '/api/respuestas-internas?pagina=1')).json();
         const r = origen.registros.find(r => r.numero_radicado === n);
         assert.ok(r); assert.equal(r.historica, 0); assert.ok(r.disponible_en_utc);
         assert.equal(r.primera_apertura_utc, null);
@@ -873,8 +873,8 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
             WHERE numero_radicado=? AND event_type='respuesta_interna_abierta'`, [n]);
         assert.equal(Number(auditoria.n), 1);
         assert.equal((await pedir(1, `/api/respuestas-internas/${r.id}/apertura`, { fecha: '2000-01-01' })).status, 400);
-        assert.equal((await pedir(1, '/api/respuestas-internas?estado=leidas')).status, 200);
-        assert.equal((await pedir(1, '/api/respuestas-internas?estado=invalido')).status, 400);
+        assert.equal((await pedir(1, '/api/respuestas-internas?pagina=1&estado=leidas')).status, 200);
+        assert.equal((await pedir(1, '/api/respuestas-internas?pagina=1&estado=invalido')).status, 400);
         assert.equal((await pedir(1, '/api/respuestas-internas?pagina=0')).status, 400);
         const destino = await (await pedir(0, `/api/radicados/${n}/recepcion-interna`)).json();
         assert.deepEqual(destino.recepcion, recibos[0].recepcion);
@@ -883,7 +883,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         const n = await interno();
         await pool.execute("UPDATE radicados SET tipo_recepcion='Fisica' WHERE numero_radicado=?", [n]);
         assert.equal((await responder(0, n)).status, 201);
-        const h = await (await pedir(1, '/api/respuestas-internas')).json();
+        const h = await (await pedir(1, '/api/respuestas-internas?pagina=1')).json();
         const r = h.registros.find(registro => registro.numero_radicado === n);
         assert.equal(r.tipo_recepcion, 'Fisica');
         const apertura = await pedir(1, `/api/respuestas-internas/${r.id}/apertura`, {});
@@ -900,7 +900,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal((await fetch(`${url}/api/radicados/${n}/respuesta`, {
             method: 'POST', headers: { Authorization: `Bearer ${tokens[0]}` }, body: form,
         })).status, 201);
-        const h = await (await pedir(1, '/api/respuestas-internas')).json();
+        const h = await (await pedir(1, '/api/respuestas-internas?pagina=1')).json();
         const r = h.registros.find(r => r.numero_radicado === n);
         const detalle = await (await pedir(1, `/api/respuestas-internas/${r.id}`)).json();
         const doc = detalle.documentos[0];
@@ -912,7 +912,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal((await (await pedir(1, `/api/respuestas-internas/${r.id}`)).json()).recepcion.primera_apertura_utc, null);
         const falloApertura = await interno();
         assert.equal((await responder(0, falloApertura)).status, 201);
-        const respuestaFallo = await (await pedir(1, '/api/respuestas-internas')).json();
+        const respuestaFallo = await (await pedir(1, '/api/respuestas-internas?pagina=1')).json();
         const rFallo = respuestaFallo.registros.find(registro => registro.numero_radicado === falloApertura);
         await pool.query(`CREATE TRIGGER fixture_fallo_interno BEFORE INSERT ON historial_radicado FOR EACH ROW
             BEGIN IF NEW.event_type='respuesta_interna_abierta' OR NEW.event_type='respuesta_enviada'
@@ -935,7 +935,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
     await t.test('internos: permisos se revalidan tras cambios de dependencia y origen inactivo', async () => {
         const n = await interno();
         assert.equal((await responder(0, n)).status, 201);
-        const h = await (await pedir(1, '/api/respuestas-internas')).json();
+        const h = await (await pedir(1, '/api/respuestas-internas?pagina=1')).json();
         const r = h.registros.find(r => r.numero_radicado === n);
         await pool.execute('UPDATE radicados SET dependencia_destino_id=? WHERE numero_radicado=?', [dependencias[2], n]);
         assert.equal((await pedir(0, `/api/respuestas-internas/${r.id}`)).status, 404);
@@ -948,7 +948,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         } finally { await pool.execute('UPDATE usuarios SET dependencia_id=? WHERE id=?', [dependencias[1], actor.id]); }
         await pool.execute('UPDATE dependencias SET activo=0 WHERE id=?', [dependencias[1]]);
         try {
-            assert.equal((await pedir(1, '/api/respuestas-internas')).status, 403);
+            assert.equal((await pedir(1, '/api/respuestas-internas?pagina=1')).status, 403);
             assert.equal((await pedir(1, `/api/respuestas-internas/${r.id}`)).status, 404);
             assert.equal((await pedir(2, `/api/respuestas-internas/${r.id}`)).status, 200);
             assert.equal((await responder(0, await interno())).status, 409);
@@ -964,7 +964,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
             const n = await interno();
             assert.equal((await responder(0, n)).status, 201);
         }
-        const primera = await (await pedir(1, '/api/respuestas-internas?estado=pendientes')).json();
+        const primera = await (await pedir(1, '/api/respuestas-internas?pagina=1&estado=pendientes')).json();
         const segunda = await (await pedir(1, '/api/respuestas-internas?pagina=2&estado=pendientes')).json();
         assert.equal(primera.registros.length, 25);
         assert.ok(segunda.registros.length > 0);
@@ -979,12 +979,12 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
             SELECT ?,'Historico ficticio sin recepcion.',id FROM usuarios WHERE rol='funcionario' AND dependencia_id=? LIMIT 1`, [n, dependencias[0]]);
         const { migrarRespuestasInternas } = require('../migrations/027_respuestas_internas');
         assert.equal((await migrarRespuestasInternas(admin)).estado, 'pendiente');
-        assert.equal((await pedir(1, '/api/respuestas-internas')).status, 500);
+        assert.equal((await pedir(1, '/api/respuestas-internas?pagina=1')).status, 500);
         await pool.execute('UPDATE radicados SET dependencia_remitente_id=NULL WHERE numero_radicado=?', [n]);
         await assert.rejects(migrarRespuestasInternas(admin, { aplicar: true }), /sin origen valido/);
         await pool.execute('UPDATE radicados SET dependencia_remitente_id=? WHERE numero_radicado=?', [dependencias[1], n]);
         await migrarRespuestasInternas(admin, { aplicar: true });
-        assert.equal((await pedir(1, '/api/respuestas-internas')).status, 200);
+        assert.equal((await pedir(1, '/api/respuestas-internas?pagina=1')).status, 200);
         const global = await radicar({ global: true });
         await pool.execute("UPDATE radicados SET tipo_comunicacion='Interna',dependencia_remitente_id=? WHERE numero_radicado=?", [dependencias[1], global]);
         const [[antes]] = await pool.execute('SELECT COUNT(*) AS n FROM recepciones_internas');
@@ -998,12 +998,12 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
     });
     await t.test('bandejas de 25 y contador por origen sin acceso por destino historico', async () => {
         for (let i = 0; i < 27; i++) await solicitar(await radicar());
-        const pagina1 = await (await pedir(0, '/api/traslados?estado=pendiente')).json();
+        const pagina1 = await (await pedir(0, '/api/traslados?estado=pendiente&pagina=1')).json();
         const pagina2 = await (await pedir(0, '/api/traslados?estado=pendiente&pagina=2')).json();
         assert.equal(pagina1.traslados.length, 25);
         assert.ok(pagina2.traslados.length > 0);
         assert.equal(new Set([...pagina1.traslados, ...pagina2.traslados].map(s => s.id)).size, pagina1.total);
-        const ajenas = await (await pedir(1, '/api/traslados')).json();
+        const ajenas = await (await pedir(1, '/api/traslados?pagina=1')).json();
         assert.equal(ajenas.total, 0);
         assert.equal(ajenas.pendientes, 0);
         const [[version]] = await pool.query('SELECT VERSION() AS motor');

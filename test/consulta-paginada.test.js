@@ -17,7 +17,7 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
         vista: 'recibidos', alcance_dependencia: 'todos'
     });
     for (const query of [
-        { pagina: '0' }, { pagina: ['1'] }, { pagina: '1', limite: '101' },
+        { pagina: '0' }, { pagina: ['1'] },
         { pagina: '1', criticos: 'true' }, { pagina: '1', hoy: ['1'] },
         { pagina: '1', busqueda: ['texto'] }, { pagina: '1', busqueda: 'x'.repeat(151) },
         { pagina: '1', tipo_comunicacion: 'inventado' }, { pagina: '1', vista: 'otra' },
@@ -28,6 +28,12 @@ test('consulta valida limites y filtros sin aceptar arreglos ni comodines implic
         { pagina: '1', desde: '2026-12-11', hasta: '2026-12-10' },
         { pagina: '1', desde: '10-12-2026' }
     ]) assert.throws(() => opcionesConsulta(query), TypeError);
+    assert.throws(() => opcionesConsulta({ pagina: '1', limite: '101' }), error =>
+        error.code === 'PAGINACION_EXCESIVA' && error.status === 422
+    );
+    assert.throws(() => opcionesConsulta({}), error =>
+        error.code === 'PAGINACION_EXCESIVA' && error.status === 422
+    );
     const filtros = construirFiltros({ rol: 'funcionario', dependencia_id: 3 },
         opcionesConsulta({ pagina: '1', busqueda: "O'Neil_%", hoy: '1', tipo_comunicacion: 'sin-tipo' }), '2026-11-03');
     assert.match(filtros.base, /dependencia_destino_id = \?/);
@@ -494,11 +500,16 @@ test('HTTP paginado valida filtros y deriva la vista de origen de la sesion', as
     const url = `http://127.0.0.1:${server.address().port}`;
     const headers = { Authorization: `Bearer ${token}` };
     for (const ruta of [
-        '/api/radicados?pagina=0', '/api/radicados?pagina=1&limite=101',
+        '/api/radicados?pagina=0',
         '/api/radicados?pagina=1&criticos=si', '/api/radicados?pagina=1&vista=otra',
         '/api/alertas?pagina=1',
         '/api/alertas?pagina=1&dependencia_id=3.5'
     ]) assert.equal((await fetch(url + ruta, { headers })).status, 400);
+    for (const ruta of [
+        '/api/radicados', '/api/alertas?dependencia_id=3',
+        '/api/radicados?pagina=402', '/api/alertas?pagina=402&dependencia_id=3',
+        '/api/radicados?pagina=1&limite=101'
+    ]) assert.equal((await fetch(url + ruta, { headers })).status, 422);
     assert.equal((await fetch(url + '/api/alertas?pagina=1&dependencia_id=4', { headers })).status, 403);
     const generados = await fetch(url + '/api/radicados?pagina=1&vista=generados', { headers });
     assert.equal(generados.status, 200);

@@ -5,6 +5,7 @@ const { permitirRoles, autorizarRadicado } = require('./auth');
 const { esEstadoFinal } = require('./estados');
 const { registrarEventoRadicado } = require('./audit-log');
 const { revertirTrasError } = require('./transacciones');
+const { paginaSegura } = require('./paginacion-segura');
 
 const ESTADOS = ['pendiente', 'aprobada', 'rechazada', 'cancelada_por_finalizacion'];
 // No incluir datos actuales del expediente: el origen conserva solo este comprobante.
@@ -220,10 +221,15 @@ router.post('/traslados/:id/decision', permitirRoles('administrador', 'ventanill
         return { body: { traslado: await comprobante(connection, id) } };
     }));
 
-router.get('/traslados', async (req, res) => transaccion(req, res, async connection => {
+router.get('/traslados', async (req, res) => {
+    let pagina;
+    try {
+        pagina = paginaSegura(req.query.pagina);
+    } catch (error) {
+        return res.status(error.status || 400).json({ success: false, message: error.message });
+    }
+    return transaccion(req, res, async connection => {
     if (!['administrador', 'ventanilla', 'funcionario'].includes(req.usuario.rol)) throw fallo(403, 'Rol no autorizado.');
-    const pagina = entero(req.query.pagina ?? '1', 'pagina');
-    if (pagina > 1000000) throw fallo(400, 'Pagina fuera de rango.');
     const estado = req.query.estado ?? '';
     if (typeof estado !== 'string' || (estado && !ESTADOS.includes(estado))) throw fallo(400, 'Estado de traslado invalido.');
     const numero = req.query.numero_radicado ?? '';
@@ -246,7 +252,8 @@ router.get('/traslados', async (req, res) => transaccion(req, res, async connect
         `SELECT ${COLUMNAS} FROM solicitudes_traslado WHERE ${where} ORDER BY id DESC LIMIT 25 OFFSET ?`,
         [...valores, (pagina - 1) * 25]);
     return { body: { traslados, total, pagina, paginas: Math.ceil(total / 25), pendientes: Number(contadores[0].pendientes) } };
-}));
+    });
+});
 router.get('/traslados/dependencias', permitirRoles('administrador', 'ventanilla', 'funcionario'), async (req, res, next) => {
     try {
         const [dependencias] = await pool.execute(

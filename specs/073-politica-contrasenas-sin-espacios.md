@@ -1,3 +1,10 @@
+---
+id: 073
+title: Política de contraseñas sin espacios
+status: completed
+repository: backend
+---
+
 # Política de contraseñas sin espacios
 
 **Estado:** completed

@@ -1,3 +1,10 @@
+---
+id: 079
+title: Lectura de documentos para el origen interno
+status: completed
+repository: backend
+---
+
 # Lectura de documentos para el origen interno
 
 **Estado:** completed

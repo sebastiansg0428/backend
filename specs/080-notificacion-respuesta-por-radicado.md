@@ -1,3 +1,10 @@
+---
+id: 080
+title: Notificación de respuesta interna por radicado
+status: completed
+repository: backend
+---
+
 # Notificación de respuesta interna por radicado
 
 **Estado:** completed

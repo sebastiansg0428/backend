@@ -1,5 +1,8 @@
 ---
+id: 036
+title: Optimización del cálculo de alertas en la bandeja
 status: completed
+repository: backend
 ---
 
 # Optimización del cálculo de alertas en la bandeja

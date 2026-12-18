@@ -1,6 +1,12 @@
+---
+id: 090
+title: Sincronización de entrega interna en bandejas
+status: completed
+repository: backend
+---
+
 # Sincronización de entrega interna en bandejas
 
-- Estado: completed
 - Alcance: radicados internos individuales con respuesta institucional.
 
 ## Objetivo

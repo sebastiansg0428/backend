@@ -1,6 +1,11 @@
-# Cierre de trámites informativos al abrir el documento
+---
+id: 043
+title: Cierre de trámites informativos al abrir el documento
+status: completed
+repository: backend
+---
 
-**Estado:** completed
+# Cierre de trámites informativos al abrir el documento
 
 Relacionada con `032-entrega-final-externos.md`: cualquier global informativo,
 interno o externo, se agrupa como un solo radicado en las bandejas

@@ -1,6 +1,12 @@
+---
+id: 037
+title: Entrega final de radicados internos
+status: completed
+repository: backend
+---
+
 # Entrega final de radicados internos
 
-- Estado: completed
 - Alcance: radicados internos individuales con respuesta institucional.
 
 ## Objetivo

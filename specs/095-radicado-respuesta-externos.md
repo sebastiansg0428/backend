@@ -1,7 +1,7 @@
 ---
 id: FEAT-RADICADO-RESPUESTA-EXTERNA
 title: Radicado independiente para respuestas externas
-status: implementing
+status: completed
 risk: high
 repositories:
   - backend
@@ -95,4 +95,20 @@ campo dentro de `respuesta`. Para respuestas históricas o internas puede ser
 - Build frontend y `node --check server.js`.
 - Revisión manual de una respuesta externa, una interna y una respuesta
   histórica.
+
+## Evidencia de cierre — 2026-12-17
+
+- Las pruebas unitarias de numeración aprobaron formato Bogotá, consecutivo de
+  cuatro dígitos y salto seguro de colisiones.
+- `npm run test:mysql` aprobó 59 pruebas en bases temporales, incluyendo
+  migración 036, respuestas externas, concurrencia, rollback y preservación de
+  respuestas históricas.
+- React aprobó 443 pruebas; `Comprobante.test.jsx`, `ConsultaRadicados.test.jsx`
+  y `Radicacion.test.jsx` confirmaron la presentación separada del trámite y
+  del número de respuesta, sin alterar PDF, portal ni payloads.
+- Build, `node --check server.js`, loopback, pruebas visuales y `git diff
+  --check` fueron aprobados.
+- La revisión funcional confirmó una respuesta externa, una interna y un
+  registro histórico sin número nuevo; el contenido y los adjuntos se
+  conservaron.
 

@@ -1,7 +1,7 @@
 ---
 id: FEAT-ENTREGA-FINAL-EXTERNA
 title: Entrega final de radicados externos
-status: implementing
+status: completed
 risk: high
 repositories:
   - backend
@@ -176,3 +176,17 @@ La evidencia automatizada asociada incluye las suites backend, MySQL aislada,
 React, build, lint CSS y pruebas visuales ya aprobadas para este flujo. No se
 modificaron permisos, migraciones aplicadas, datos persistentes ni
 `ventanilla_unica` durante la revisión.
+
+## Verificación final — 2026-12-17
+
+- `NODE_ENV=development npm test`: 330 aprobadas, 13 omitidas por depender de
+  MySQL y 0 fallidas.
+- `NODE_ENV=development npm run test:mysql`: 59 aprobadas, 0 omitidas y
+  0 fallidas; las pruebas crearon y eliminaron únicamente bases temporales.
+- Frontend React: 443 aprobadas; build y lint CSS aprobados.
+- `npm run test:visual`: 80 aprobadas en 320, 375 y 440 px y escritorio.
+- `npm run test:loopback`, `node --check` y `git diff --check`: aprobados.
+- La revisión funcional y visual documentada confirmó permisos por rol,
+  transición `Respondido → Entregado`, anulación con conservación de evidencia,
+  rechazo `409` de una segunda entrega vigente y preservación de asignaciones
+  globales. No se ejecutó `backend-run-2-delta`.

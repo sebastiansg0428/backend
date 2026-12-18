@@ -1,7 +1,7 @@
 ---
 id: OPS-094
 title: Verificación aislada de los esquemas del portal externo
-status: implementing
+status: completed
 risk: high
 repositories:
   - backend
@@ -170,6 +170,20 @@ adquieren valores por defecto nuevos.
 - Confirmar que los datos sintéticos no se modifican en el no-op histórico.
 - Confirmar que cualquier fallo conserva y reporta todas las bases temporales;
   solo una ejecución completa y verificada elimina las bases creadas por ella.
+
+## Evidencia de cierre — 2026-12-17
+
+- `npm run test:migraciones:portal:aislado` ejecutó y verificó la instalación
+  limpia `000–031–035` y la instalación histórica con legado `032–034–037–038–
+  035`.
+- La ruta limpia creó las cuatro tablas finales, verificó metadata, repetición
+  idempotente y ausencia inicial de filas.
+- La ruta histórica insertó fixtures, verificó el no-op de 035 y preservó datos
+  y esquema antes y después.
+- El ejecutor confirmó `SELECT DATABASE()` antes y después de cada paso y
+  eliminó únicamente las dos bases temporales generadas por la ejecución.
+- `npm run test:mysql` aprobó 59 pruebas, sin fallos; `specs:check` no reportó
+  errores.
 
 # Restricciones y riesgos
 

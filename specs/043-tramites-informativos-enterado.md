@@ -1,6 +1,6 @@
 # Cierre de trámites informativos al abrir el documento
 
-**Estado:** implementing
+**Estado:** completed
 
 Relacionada con `032-entrega-final-externos.md`: cualquier global informativo,
 interno o externo, se agrupa como un solo radicado en las bandejas
@@ -91,3 +91,26 @@ eventos, tablas, columnas, migraciones ni endpoints nuevos.
   eventos ordinarios conservan su comportamiento actual.
 - Las pruebas backend, React, build y revisión manual se ejecutan antes de
   cambiar esta spec a `completed`.
+
+## Evidencia de cierre — 2026-12-17
+
+- `test/informativos.test.js`, `test/estado-traslado-pendiente.test.js`,
+  `test/consulta-paginada.test.js` y `test/presentacion-radicado.test.js`:
+  **19/19 pruebas aprobadas** con `NODE_ENV=development`.
+- `tests/react/ConsultaRadicados.test.jsx`: **138/138 pruebas aprobadas**,
+  incluyendo cierre después de abrir el primer PDF, fallo de descarga sin
+  cambio de estado, globales, estados históricos, permisos y trazabilidad.
+- `npm run test:mysql`: **59/59 pruebas aprobadas**, 0 omitidas y 0 fallidas,
+  usando únicamente bases temporales clonadas desde
+  `ventanilla_unica_test`; las bases y archivos temporales fueron eliminados al
+  finalizar.
+- `node --check server.js`: aprobado.
+- `npm run test:visual -- --grep "consulta"`: **56/56 pruebas aprobadas** en
+  320, 375, 440 px y escritorio, verificando consulta, detalle, estados,
+  trazabilidad, foco, teclado y ausencia de desbordamiento.
+- La implementación conserva el contrato existente: no agrega endpoints,
+  tablas, columnas ni eventos; reutiliza el `PUT` de estado y el evento
+  `documento_original_abierto`.
+- La revisión de interfaz verificó el flujo de apertura, el mensaje de error,
+  la actualización única de la fila y la presentación de la trazabilidad
+  `Recibido → Enterado`.

@@ -10,20 +10,20 @@ separada y no como estado.
 | FEAT-029-REPARACION | [Reparación segura del estado parcial](029-reparacion-estado-parcial.md) | completed | — | MySQL, CLI |
 | FEAT-ENTREGA | [Registro de entrega](registro-entrega.md) | completed | baseline | MySQL, API, frontend |
 | FEAT-CONSULTA | [Consulta de radicados](contrato-consulta-radicados.md) | completed | baseline | API, frontend |
-| FEAT-ENTREGA-FINAL-EXTERNA | [Entrega final de radicados externos](032-entrega-final-externos.md) | implementing | — | API, frontend |
+| FEAT-ENTREGA-FINAL-EXTERNA | [Entrega final de radicados externos](032-entrega-final-externos.md) | completed | — | API, frontend |
 | FEAT-FORMULARIO-INTELIGENTE-ENTREGA | [Formulario inteligente de envío y entrega](033-formulario-inteligente-entrega.md) | completed | — | API, frontend |
 | BUG-CONSULTA-COLLATIONS-ESTADO | [Compatibilidad de colaciones en consulta](034-consulta-colaciones-estado.md) | completed | — | MySQL, API |
 | 036 | [Optimización de alertas en bandeja](036-optimizacion-alertas-bandeja.md) | completed | — | MySQL, API |
 | 037 | [Entrega final de radicados internos](037-entrega-final-internos.md) | completed | — | API, frontend |
-| 043 | [Cierre de trámites informativos al abrir el documento](043-tramites-informativos-enterado.md) | implementing | — | API, frontend |
+| 043 | [Cierre de trámites informativos al abrir el documento](043-tramites-informativos-enterado.md) | completed | — | API, frontend |
 | 073 | [Política de contraseñas sin espacios](073-politica-contrasenas-sin-espacios.md) | completed | — | API, frontend |
 | 079 | [Lectura de documentos para el origen interno](079-lectura-documentos-origen-interno.md) | completed | — | API, frontend |
 | 080 | [Notificación de respuesta interna por radicado](080-notificacion-respuesta-por-radicado.md) | completed | — | API, frontend |
 | 090 | [Sincronización de entrega interna en bandejas](090-sincronizacion-entrega-interna.md) | completed | — | API, frontend |
 | ARC-TRD-GESTION-DOCUMENTAL | [Propuesta arquitectónica futura: integración TRD y gestión documental](propuesta-arquitectonica-trd-gestion-documental.md) | proposed | — | Arquitectura, backend, frontend |
-| FEAT-092 | [Portal externo para ciudadano o entidad externa](092-portal-externo-ciudadano.md) | implementing | — | MySQL, API, frontend |
-| OPS-094 | [Verificación aislada de los esquemas del portal externo](094-migraciones-portal-aislado.md) | implementing | — | MySQL, CLI |
-| FEAT-RADICADO-RESPUESTA-EXTERNA | [Radicado independiente para respuestas externas](095-radicado-respuesta-externos.md) | implementing | — | API, MySQL, frontend |
+| FEAT-092 | [Portal externo para ciudadano o entidad externa](092-portal-externo-ciudadano.md) | completed | — | MySQL, API, frontend |
+| OPS-094 | [Verificación aislada de los esquemas del portal externo](094-migraciones-portal-aislado.md) | completed | — | MySQL, CLI |
+| FEAT-RADICADO-RESPUESTA-EXTERNA | [Radicado independiente para respuestas externas](095-radicado-respuesta-externos.md) | completed | — | API, MySQL, frontend |
 | FEAT-DASHBOARD-INDICADORES | [Dashboard global de indicadores para Administrador](096-dashboard-indicadores-administrador.md) | completed | — | API, frontend |
 | SEC-097 | [Remediación de seguridad del backend, lote 1](097-remediacion-seguridad-lote-1.md) | completed | — | API, seguridad, pruebas |
 | SEC-098 | [Remediación de seguridad del backend, lote 3](098-remediacion-seguridad-lote-3.md) | completed | — | API, seguridad, pruebas |

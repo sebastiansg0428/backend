@@ -1,7 +1,7 @@
 ---
 id: FEAT-092
 title: Portal externo para ciudadano o entidad externa
-status: implementing
+status: completed
 risk: high
 repositories:
   - backend
@@ -535,3 +535,24 @@ efectivo entre réplicas, fallo seguro ante indisponibilidad y prohibición de
 registrar tokens completos en logs. Esa fase deberá probar tokens creados en
 una réplica y validados en otra, expiración, revocación e indisponibilidad del
 almacén.
+
+## Cierre de verificación — 2026-12-17
+
+- Backend completo: `npm test` aprobó 330 pruebas, con 13 omitidas por requerir
+  MySQL y 0 fallidas.
+- MySQL aislado: `npm run test:mysql` aprobó 59 pruebas y confirmó bases
+  temporales, `SELECT DATABASE()`, PIN, token de 15 minutos, publicación,
+  descarga, acuse, idempotencia, concurrencia y conflicto con entrega física.
+- Migraciones del portal: `npm run test:migraciones:portal:aislado` aprobó las
+  rutas limpia `000–031–035` e histórica con legado `032–034`; solo eliminó las
+  dos bases temporales verificadas.
+- React aprobó 443 pruebas; build y lint CSS aprobados.
+- Playwright aprobó 80 casos en 320, 375 y 440 px y escritorio, incluyendo
+  radicado legible, PIN enmascarado, hitos públicos, descarga, acuse y ausencia
+  de desbordamiento. `test:visual:cleanup` confirmó que no quedaron procesos ni
+  sockets propios.
+- La revisión funcional del portal confirmó que no expone observaciones,
+  dependencias internas ni credenciales, que el acuse requiere una descarga
+  válida y que la primera entrega web o física conserva la prioridad.
+- `FEAT-031` queda fuera de este cierre por su decisión independiente sobre
+  códigos de barras; el portal vigente conserva QR vectorial y PIN.

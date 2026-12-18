@@ -19,7 +19,7 @@ test('listado incluye pendiente sin duplicar filas ni depender de la pagina de t
 
 test('PUT protege funcionario pendiente pero permite administrador, global y cierre Enterado', async t => {
     const usuario = { id: 9871, nombre: 'Actor fixture', rol: 'funcionario',
-        dependencia_id: 3, dependencia_nombre: 'Oficina fixture', activo: 1, password: 'hash-de-prueba' };
+        dependencia_id: 3, dependencia_nombre: 'Oficina fixture', dependencia_activa: 1, activo: 1, password: 'hash-de-prueba' };
     const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async () => [[usuario]]);
@@ -38,6 +38,9 @@ test('PUT protege funcionario pendiente pero permite administrador, global y cie
         release() {},
         async execute(sql, valores) {
             pasos.push(sql);
+            if (sql.includes('FROM usuarios u') && sql.includes('FOR UPDATE')) {
+                return [[{ ...usuario, dependencia_activa: 1 }]];
+            }
             if (sql.includes('SELECT estado, destino_todas_dependencias')) {
                 assert.match(sql, /FOR UPDATE/);
                 return [[{ estado, destino_todas_dependencias: global ? 1 : 0,
@@ -46,7 +49,8 @@ test('PUT protege funcionario pendiente pero permite administrador, global y cie
                     dependencia_destino_id: 3, dependencia_destino: 'Oficina fixture' }]];
             }
             if (sql.includes('SELECT rd.id, rd.estado')) return [[{ id: 7, estado,
-                dependencia_id: usuario.dependencia_id, dependencia_nombre: 'Oficina fixture' }]];
+                dependencia_id: usuario.dependencia_id, dependencia_nombre: 'Oficina fixture',
+                dependencia_activa: 1 }]];
             if (sql.includes("SELECT id FROM historial_radicado") &&
                 sql.includes("event_type = 'documento_original_abierto'")) {
                 return [apertura ? [{ id: 70 }] : []];

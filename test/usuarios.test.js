@@ -45,7 +45,8 @@ test('gestion de usuarios crea, consulta, edita, inactiva y reactiva sin borrar 
                 : usuarios.get(valores[0]);
             return [usuario ? [{
                 ...usuario,
-                dependencia_nombre: usuario.dependencia_id === 2 ? 'Planeacion' : null
+                dependencia_nombre: usuario.dependencia_id === 2 ? 'Planeacion' : null,
+                dependencia_activa: usuario.dependencia_id === 2 ? 1 : null
             }] : []];
         }
         if (sql.startsWith('SELECT id, nombre FROM usuarios')) {

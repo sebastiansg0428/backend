@@ -10,7 +10,7 @@ test('resumen identifica respuesta real y destino sin exponer contenido ni ampli
         { id: 81, rol: 'administrador', nombre: 'Admin', dependencia_id: null, activo: 1 },
         { id: 82, rol: 'ventanilla', nombre: 'Ventanilla', dependencia_id: null, activo: 1 },
         { id: 83, rol: 'funcionario', nombre: 'Funcionario', dependencia_id: 3,
-            dependencia_nombre: 'Talento Humano', activo: 1 }
+            dependencia_nombre: 'Talento Humano', dependencia_activa: 1, activo: 1 }
     ].map(u => ({ ...u, password: 'hash-de-prueba' }));
     const tokens = new Map(usuarios.map(u => [u.id, crearSesion(u.id, u.password)]));
     t.after(() => usuarios.forEach(u => revocarSesiones(u.id)));

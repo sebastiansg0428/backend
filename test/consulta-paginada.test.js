@@ -312,7 +312,7 @@ test('rechaza una consulta que supera el presupuesto de candidatos', async () =>
 test('HTTP devuelve 422 cuando la consulta supera el presupuesto', async t => {
     const usuario = {
         id: 98763, nombre: 'Fixture limite', rol: 'administrador',
-        dependencia_id: null, activo: 1, password: 'hash-de-prueba'
+        dependencia_id: null, dependencia_activa: null, activo: 1, password: 'hash-de-prueba'
     };
     const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
@@ -474,7 +474,7 @@ test('consulta revierte y explicita fallos de lectura y rollback', async () => {
 test('HTTP paginado valida filtros y deriva la vista de origen de la sesion', async t => {
     let usuario = {
         id: 98761, nombre: 'Fixture consulta', rol: 'funcionario',
-        dependencia_id: 3, dependencia_nombre: 'Oficina ficticia', activo: 1,
+        dependencia_id: 3, dependencia_nombre: 'Oficina ficticia', dependencia_activa: 1, activo: 1,
         password: 'hash-de-prueba'
     };
     const token = crearSesion(usuario.id, usuario.password);

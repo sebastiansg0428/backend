@@ -37,6 +37,9 @@ test('PUT estado impide regresar a Recibido sin escrituras para ambos roles y se
         async beginTransaction() {}, async commit() { assert.fail('No debe confirmar el retorno.'); },
         async rollback() { rollbacks++; }, release() {},
         async execute(sql) {
+            if (sql.includes('FROM usuarios u') && sql.includes('FOR UPDATE')) {
+                return [[{ ...usuario, dependencia_activa: usuario.rol === 'funcionario' ? 1 : null }]];
+            }
             assert.match(sql, /FOR UPDATE/);
             if (sql.includes('SELECT estado, destino_todas_dependencias')) {
                 return [[{ estado: global ? 'Recibido' : estadoAnterior, destino_todas_dependencias: global ? 1 : 0 }]];
@@ -55,6 +58,7 @@ test('PUT estado impide regresar a Recibido sin escrituras para ambos roles y se
     for (const rol of ['administrador', 'funcionario']) {
         usuario.rol = rol;
         usuario.dependencia_id = rol === 'administrador' ? null : 7;
+        usuario.dependencia_activa = rol === 'funcionario' ? 1 : null;
         for (global of [false, true]) {
             for (estadoAnterior of ['En trámite', 'Pendiente', ' EN TRAMITE ', ' pendiente ', 'Respondido', 'Enterado']) {
                 const response = await fetch(`http://127.0.0.1:${server.address().port}/api/radicados/RAD-PRUEBA/estado`, {
@@ -78,7 +82,7 @@ test('PUT estado admite estados intermedios sin fabricar respuestas', async t =>
     const token = crearSesion(usuario.id, usuario.password);
     const funcionario = {
         id: 2, nombre: 'Funcionario de prueba', rol: 'funcionario',
-        dependencia_id: 2, dependencia_nombre: 'Planeacion', activo: 1,
+        dependencia_id: 2, dependencia_nombre: 'Planeacion', dependencia_activa: 1, activo: 1,
         password: 'hash-de-prueba'
     };
     const tokenFuncionario = crearSesion(funcionario.id, funcionario.password);
@@ -99,6 +103,12 @@ test('PUT estado admite estados intermedios sin fabricar respuestas', async t =>
         async rollback() { rollbacks++; },
         release() {},
         async execute(sql, values) {
+            if (sql.includes('FROM usuarios u') && sql.includes('FOR UPDATE')) {
+                return [[{
+                    ...(values[0] === funcionario.id ? funcionario : usuario),
+                    dependencia_activa: values[0] === funcionario.id ? 1 : null
+                }]];
+            }
             if (sql.includes('SELECT estado, destino_todas_dependencias, requiere_respuesta')) {
                 if (values.length > 1) {
                     assert.match(sql, /radicados\.dependencia_destino_id = \?/);
@@ -194,7 +204,7 @@ test('PUT estado admite estados intermedios sin fabricar respuestas', async t =>
 test('PUT de un radicado global solo actualiza la asignación de la dependencia del funcionario', async t => {
     const funcionario = {
         id: 72, nombre: 'Funcionaria', rol: 'funcionario', dependencia_id: 7,
-        dependencia_nombre: 'Talento Humano', activo: 1, password: 'hash-de-prueba'
+        dependencia_nombre: 'Talento Humano', dependencia_activa: 1, activo: 1, password: 'hash-de-prueba'
     };
     const token = crearSesion(funcionario.id, funcionario.password);
     t.after(() => revocarSesiones(funcionario.id));
@@ -207,6 +217,9 @@ test('PUT de un radicado global solo actualiza la asignación de la dependencia 
     const connection = {
         async beginTransaction() {}, async commit() {}, async rollback() {}, release() {},
         async execute(sql, values) {
+            if (sql.includes('FROM usuarios u') && sql.includes('FOR UPDATE')) {
+                return [[{ ...funcionario, dependencia_activa: 1 }]];
+            }
             if (sql.includes('SELECT estado, destino_todas_dependencias, requiere_respuesta')) {
                 assert.deepEqual(values, ['RAD-GLOBAL', 7, 7]);
                 return [[{ estado: 'Respondido', destino_todas_dependencias: 1 }]];

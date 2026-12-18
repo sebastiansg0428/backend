@@ -27,7 +27,7 @@ test('migracion 023 conserva tipo e intercalacion historicos sin alterar radicad
 test('listado de traslados rechaza paginacion ausente o extrema antes de abrir una transaccion', async t => {
     const usuario = {
         id: 8810, nombre: 'Paginacion fixture', rol: 'funcionario',
-        dependencia_id: 3, dependencia_nombre: 'Planeacion', activo: 1,
+        dependencia_id: 3, dependencia_nombre: 'Planeacion', dependencia_activa: 1, activo: 1,
         password: 'hash-de-prueba'
     };
     const token = crearSesion(usuario.id, usuario.password);
@@ -53,7 +53,7 @@ test('listado de traslados rechaza paginacion ausente o extrema antes de abrir u
 
 test('catalogo de destinos de traslado: roles, activas y errores sin ampliar catalogo general', async t => {
     const usuarios = [
-        { id: 8811, nombre: 'Funcionario fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Planeacion', activo: 1 },
+        { id: 8811, nombre: 'Funcionario fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Planeacion', dependencia_activa: 1, activo: 1 },
         { id: 8812, nombre: 'Ventanilla fixture', rol: 'ventanilla', dependencia_id: null, activo: 1 },
         { id: 8813, nombre: 'Admin fixture', rol: 'administrador', dependencia_id: null, activo: 1 },
     ].map(u => ({ ...u, password: 'hash-de-prueba' }));
@@ -93,7 +93,7 @@ test('catalogo de destinos de traslado: roles, activas y errores sin ampliar cat
 });
 
 test('traslados: contratos HTTP, replay y rollback sin MySQL', async t => {
-    const usuario = { id: 8801, nombre: 'Actor fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Origen', activo: 1, password: 'hash-de-prueba' };
+    const usuario = { id: 8801, nombre: 'Actor fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Origen', dependencia_activa: 1, activo: 1, password: 'hash-de-prueba' };
     const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     const server = app.listen(0, '127.0.0.1');
@@ -130,6 +130,7 @@ test('traslados: contratos HTTP, replay y rollback sin MySQL', async t => {
                     async execute(sql, valores = []) {
                         pasos.push(sql);
                         if (sql.includes('FROM radicados WHERE')) return [[{ ...radicado }]];
+                        if (sql.includes('SELECT id FROM dependencias WHERE id = ? FOR UPDATE')) return [[{ id: valores[0] }]];
                         if (sql.includes('SELECT id, nombre FROM dependencias')) return [valores[0] === 4 ? [{ id: 4, nombre: 'Destino' }] : []];
                         if (sql.includes('FROM radicado_terminos')) return [[{ fecha_limite_actual: '2026-01-27' }]];
                         if (sql.startsWith('INSERT INTO solicitudes_traslado')) {

@@ -93,7 +93,10 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
     });
     await t.test('permisos y cobertura cambian sin esperar a la vigencia', async () => {
         await pool.execute('UPDATE dependencias SET activo=0 WHERE id=?', [destino.insertId]);
-        try { assert.equal((await pedir(2)).status, 404); }
+        try {
+            assert.equal((await pedir(2)).status, 403);
+            assert.equal((await pedir(2)).status, 401);
+        }
         finally { await pool.execute('UPDATE dependencias SET activo=1 WHERE id=?', [destino.insertId]); }
         const faltante = await registro(31, false);
         assert.equal((await pedir()).status, 500);

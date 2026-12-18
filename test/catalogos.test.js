@@ -44,7 +44,11 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
         }
         if (sql.includes('FROM usuarios u')) {
             const usuario = usuarios.find(u => u.id === valores[0]);
-            return [usuario ? [{ ...usuario, dependencia_nombre: dependencias.find(d => d.id === usuario.dependencia_id)?.nombre }] : []];
+            return [usuario ? [{
+                ...usuario,
+                dependencia_nombre: dependencias.find(d => d.id === usuario.dependencia_id)?.nombre,
+                dependencia_activa: dependencias.find(d => d.id === usuario.dependencia_id)?.activo
+            }] : []];
         }
         if (sql.startsWith('SELECT id, nombre') && sql.includes('FROM dependencias')) {
             if (sql.includes('ORDER BY nombre')) {
@@ -173,6 +177,9 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
                 if (sql === 'SELECT id FROM dependencias ORDER BY id FOR UPDATE') {
                     return [dependencias.map(({ id }) => ({ id }))];
                 }
+                if (sql === 'SELECT id FROM usuarios WHERE dependencia_id = ?') {
+                    return [usuarios.filter(u => u.dependencia_id === valores[0]).map(({ id }) => ({ id }))];
+                }
                 if (sql.includes('COUNT(*) AS total') && sql.includes('COALESCE(SUM')) {
                     return [[{ total: 1, hoy: 0 }]];
                 }
@@ -252,11 +259,9 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
     const completa = await pedir('/dependencias?incluir_inactivos=1');
     assert.deepEqual((await completa.json()).dependencias.map(d => d.id), [2, 3, 4]);
     const funcionario = await pedir('/dependencias', 2);
-    assert.deepEqual((await funcionario.json()).dependencias.map(d => d.id), [2]);
-    const radicados = await pedir('/radicados?pagina=1', 2);
-    assert.equal(radicados.status, 200);
-    assert.equal((await radicados.json()).radicados[0].numero_radicado, 'RAD-HIST');
-    assert.equal((await pedir('/auth/me', 2)).status, 200);
+    assert.equal(funcionario.status, 401);
+    assert.equal((await pedir('/radicados?pagina=1', 2)).status, 401);
+    assert.equal((await pedir('/auth/me', 2)).status, 401);
     const selectActivas = await pedir('/dependencias', 1);
     assert.deepEqual((await selectActivas.json()).dependencias.map(d => d.id), [4]);
 
@@ -280,7 +285,7 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
         assert.equal((await archivoRadicado(campos)).status, 422);
     }
     assert.equal((await pedir('/tipos-tramite', 0, 'POST', datosTipo)).status, 201);
-    assert.equal(commits, 4);
+    assert.equal(commits, 3);
     assert.equal((await pedir('/tipos-tramite/1', 0, 'PUT', editarTipo)).status, 200);
     assert.equal((await pedir('/tipos-tramite/1/estado', 0, 'PATCH', { activo: 0 })).status, 200);
     assert.equal((await pedir('/tipos-tramite/1')).status, 200);
@@ -309,7 +314,7 @@ test('administrador gestiona catalogos con baja logica y conserva permisos, refe
         fundamento_legal: 'Nueva regla', vigente_desde: '2099-01-01'
     };
     assert.equal((await pedir('/terminos-legales', 0, 'POST', nuevoTermino)).status, 201);
-    assert.equal(commits, 6);
+    assert.equal(commits, 5);
     assert.equal(terminos[0].vigente_hasta, '2098-12-31');
     assert.equal(terminos.at(-1).dias, 20);
     assert.deepEqual(radicado, copiaRadicado);

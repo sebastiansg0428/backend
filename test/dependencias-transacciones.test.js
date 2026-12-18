@@ -50,6 +50,9 @@ test('creacion y cambios de estado de dependencias son atomicos', async t => {
                                 eventos.push('catalogo');
                                 return [[{ id: 2 }]];
                             }
+                            if (sql === 'SELECT id FROM usuarios WHERE dependencia_id = ?') {
+                                return [[]];
+                            }
                             if (sql.includes('SELECT r.numero_radicado FROM radicados r')) {
                                 return [[{ numero_radicado: 'RAD-GLOBAL' }]];
                             }

@@ -46,7 +46,7 @@ test('login obtiene rol de MySQL, me lo confirma y logout invalida el token', as
     const usuario = {
         id: 31, nombre: 'Login de prueba', email: 'login@example.test',
         password: await hashPassword('Password-de-prueba-123'),
-        rol: 'funcionario', dependencia_id: 2, dependencia_nombre: 'Planeacion', activo: 1
+        rol: 'funcionario', dependencia_id: 2, dependencia_nombre: 'Planeacion', dependencia_activa: 1, activo: 1
     };
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async (sql, values) => {
@@ -85,10 +85,10 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
     const usuarios = new Map([
         [11, { id: 11, nombre: 'Admin', rol: 'administrador', dependencia_id: null, activo: 1 }],
         [12, { id: 12, nombre: 'Ventanilla', rol: 'ventanilla', dependencia_id: null, activo: 1 }],
-        [13, { id: 13, nombre: 'Funcionario', rol: 'funcionario', dependencia_id: 2, dependencia_nombre: 'Planeacion', activo: 1 }],
+        [13, { id: 13, nombre: 'Funcionario', rol: 'funcionario', dependencia_id: 2, dependencia_nombre: 'Planeacion', dependencia_activa: 1, activo: 1 }],
         [14, { id: 14, nombre: 'Sin oficina', rol: 'funcionario', dependencia_id: null, activo: 1 }],
-        [15, { id: 15, nombre: 'Funcionaria Hacienda', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Hacienda', activo: 1 }],
-        [16, { id: 16, nombre: 'Funcionaria ajena', rol: 'funcionario', dependencia_id: 4, dependencia_nombre: 'SEDAM', activo: 1 }]
+        [15, { id: 15, nombre: 'Funcionaria Hacienda', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Hacienda', dependencia_activa: 1, activo: 1 }],
+        [16, { id: 16, nombre: 'Funcionaria ajena', rol: 'funcionario', dependencia_id: 4, dependencia_nombre: 'SEDAM', dependencia_activa: 1, activo: 1 }]
     ].map(([id, u]) => [id, { ...u, password: 'hash-de-prueba' }]));
     const tokens = new Map([...usuarios.keys()].map(id => [id, crearSesion(id, 'hash-de-prueba')]));
     t.after(() => { for (const id of usuarios.keys()) revocarSesiones(id); });
@@ -214,6 +214,13 @@ test('RBAC HTTP aplica permisos en listas, alertas, archivos, historial y escrit
             async rollback() {},
             release() {},
             async execute(sql, values) {
+                if (sql.includes('FROM usuarios u') && sql.includes('FOR UPDATE')) {
+                    const actor = usuarios.get(values[0]);
+                    return [actor ? [{
+                        ...actor,
+                        dependencia_activa: actor.rol === 'funcionario' ? 1 : null
+                    }] : []];
+                }
                 if (sql.includes('COALESCE(SUM(')) return [[{ total: 5, hoy: 0 }]];
                 if (sql.includes('COUNT(*) AS total')) return [[{ total: 5 }]];
                 if (sql.includes('coincide_filtros')) {

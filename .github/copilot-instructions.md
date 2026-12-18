@@ -1,55 +1,27 @@
 # Instrucciones de Copilot para el backend
 
-Usa `backend/AGENTS.md` como fuente completa. Estas reglas son un resumen
-operativo y no pueden contradecirlo.
+Usa `backend/AGENTS.md` como fuente completa y el `AGENTS.md` raíz como guía
+compartida. Este resumen nunca inventa ni contradice contratos.
 
 ## Antes de editar
 
-- Lee `AGENTS.md`, la spec, la ruta, la tabla/migración y las pruebas afectadas.
-- Pregunta si falta una decisión que cambie estados, permisos, datos,
-  contratos, documentos, fechas o idempotencia.
-- Conserva cambios ajenos y propone el cambio mínimo antes de implementarlo.
+- Lee la spec, ruta, servicio, tabla/migración y pruebas afectadas.
+- Conserva cambios ajenos y propone el cambio mínimo.
+- Pregunta si falta una decisión de permisos, estados, datos, contratos,
+  documentos, fechas, idempotencia o rollback.
 
-## Reglas obligatorias
+## Reglas esenciales
 
-- El backend es la autoridad para permisos, estados, fechas y validaciones.
-- Usa consultas preparadas, transacciones, idempotencia y autorización server-side.
-- Nunca uses `ventanilla_unica` para fixtures o pruebas destructivas.
-- Las pruebas MySQL deben usar una base temporal `ventanilla_*` y confirmar
-  `SELECT DATABASE()` antes de escribir.
-- No modifiques migraciones aplicadas ni datos reales sin autorización.
-- Para el portal externo conserva QR vectorial + PIN, sin códigos de barras,
-  y reintentos que no dupliquen radicados.
-- Para entregas híbridas conserva el bloqueo de una entrega final vigente,
-  `409` en conflictos, replay de `Idempotency-Key` y anulación con evidencia.
-- No registres secretos, PIN, tokens, credenciales ni datos personales
-  innecesarios.
+- El backend decide autorización, estados, fechas y validaciones.
+- Usa consultas preparadas, transacciones y validación server-side.
+- No uses `ventanilla_unica` para pruebas automáticas; usa bases temporales.
+- Conserva contratos, snapshots históricos, archivos protegidos y secretos fuera
+  de logs.
+- Consulta las specs de portal, entregas y migraciones antes de cambiar esos flujos.
 
-## Verificación y reporte
+## Verificación y explicación
 
-Solicita permisos ampliados antes de suites que usen `localhost` o
-`127.0.0.1`. Distingue aprobadas, omitidas, fallos funcionales y bloqueos de
-infraestructura (`EACCES`, `EPERM`, `fetch failed`, MariaDB o puerto ausente).
-No reportes `--list` como ejecución.
-
-Ejecuta según el alcance:
-
-```powershell
-node --check server.js
-npm test
-npm run test:loopback
-npm run test:mysql
-npm run specs:check
-git diff --check
-```
-
-Después de una modificación actualiza la spec y el índice cuando corresponda.
-El reporte final debe incluir archivos, pruebas, resultados, limitaciones y
-revisión manual pendiente. No marques una spec como `completed` sin revisión
-humana.
-
-## Forma de explicar
-
-Explica primero el resultado y luego el detalle. Usa ejemplos sencillos para
-distinguir validación del navegador y del servidor, prueba aislada y producción,
-transacción y rollback, mock e integración, y replay idempotente y duplicado.
+- Ejecuta pruebas o migraciones solo con solicitud/autorización explícita.
+- Clasifica aprobadas, omitidas, fallos funcionales e infraestructura.
+- Explica primero el resultado con ejemplos del proyecto y datos sintéticos.
+- Si código, spec, tests o README difieren, informa la discrepancia y pregunta.

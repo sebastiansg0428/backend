@@ -5,7 +5,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const poolPredeterminado = require('./db');
 const limitesLogin = require('./limites-login');
-const { permitirRoles, crearMiddlewareAutorizarGestionRadicado } = require('./auth');
+const {
+    permitirRoles, crearMiddlewareAutorizarGestionRadicado, revalidarCuentaParaCommit
+} = require('./auth');
 const { esGlobalExterno, puedeVerContenidoGlobal } = require('./globales');
 const { registrarEventoRadicado } = require('./audit-log');
 
@@ -668,15 +670,22 @@ function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones =
     const router = express.Router();
     const autorizarGestionConPool = crearMiddlewareAutorizarGestionRadicado(pool);
     router.get('/reimpresion/:numero_radicado', permitirRoles('administrador', 'ventanilla', 'funcionario'), autorizarGestionConPool, async (req, res, next) => {
+        let connection;
         try {
             const numero = normalizarRadicado(req.params.numero_radicado);
             if (!numero) throw fallo(400, 'Numero de radicado invalido.');
-            const [filas] = await pool.execute(
+            connection = await pool.getConnection();
+            await connection.beginTransaction();
+            if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+                await connection.rollback();
+                return res.status(403).json({ success: false, message: 'La cuenta o su dependencia ya no esta activa.' });
+            }
+            const [filas] = await connection.execute(
                 `SELECT p.pin_cifrado,r.tipo_comunicacion,r.destino_todas_dependencias,
                         r.requiere_respuesta,r.dependencia_responsable_id
                   FROM portal_accesos_radicado p
                   JOIN radicados r ON r.numero_radicado=p.numero_radicado
-                  WHERE p.numero_radicado=? LIMIT 1`, [numero]
+                  WHERE p.numero_radicado=? LIMIT 1 FOR UPDATE`, [numero]
             );
             if (!filas.length || String(filas[0].tipo_comunicacion).trim().toLowerCase() !== 'externa') {
                 throw fallo(409, 'La reimpresion con QR y PIN solo aplica a radicados externos nuevos.');
@@ -691,9 +700,15 @@ function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones =
             if (!filas[0].pin_cifrado) {
                 throw fallo(409, 'Este radicado fue creado antes de habilitar la reimpresion segura; usa su comprobante inicial.');
             }
+            await connection.commit();
             res.set('Cache-Control', 'no-store');
             return res.json({ success: true, numero_radicado: numero, portal_pin: descifrarPin(filas[0].pin_cifrado) });
-        } catch (error) { return next(error); }
+        } catch (error) {
+            if (connection) {
+                try { await connection.rollback(); } catch { /* conserva el error original */ }
+            }
+            return next(error);
+        } finally { if (connection) connection.release(); }
     });
     router.post('/pin', permitirRoles('administrador'), async (req, res, next) => {
         let connection;

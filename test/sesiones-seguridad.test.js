@@ -32,7 +32,7 @@ test('una sesión deja de valer cuando cambia el hash de contraseña', async t =
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async sql => {
         assert.match(sql, /u\.password/);
-        return [[{ ...usuario, password: hashVigente, dependencia_nombre: null }]];
+        return [[{ ...usuario, password: hashVigente, dependencia_nombre: null, dependencia_activa: null }]];
     });
     const url = await iniciarServidor(t);
     const consultar = () => fetch(`${url}/api/auth/me`, {
@@ -56,6 +56,46 @@ test('una sesión deja de valer cuando cambia el hash de contraseña', async t =
     // La sesión se eliminó: restaurar el hash no rehabilita el token.
     hashVigente = 'hash-vigente-de-prueba';
     assert.equal((await consultar()).status, 401);
+});
+
+test('funcionario pierde login y sesión previa al inactivar su dependencia', async t => {
+    t.mock.method(limitesLogin, 'reservarIntento', async () => ({
+        permitido: true, reintentarEn: 0, demoraMs: 0
+    }));
+    const usuario = {
+        id: 9714, nombre: 'Funcionario de prueba', email: 'funcionario@example.test',
+        rol: 'funcionario', dependencia_id: 47, dependencia_nombre: 'Oficina ficticia',
+        activo: 1, password: await bcrypt.hash('Password-de-prueba-123', 4)
+    };
+    let dependenciaActiva = 1;
+    const token = crearSesion(usuario.id, usuario.password);
+    t.after(() => revocarSesiones(usuario.id));
+    t.mock.method(pool, 'execute', async (sql, valores) => {
+        if (sql.includes('WHERE u.email')) {
+            return [valores[0] === usuario.email
+                ? [{ ...usuario, dependencia_activa: dependenciaActiva }]
+                : []];
+        }
+        if (sql.includes('WHERE u.id')) {
+            return [[{ ...usuario, dependencia_activa: dependenciaActiva }]];
+        }
+        throw new Error(`Consulta inesperada: ${sql}`);
+    });
+    const url = await iniciarServidor(t);
+    const headers = { Authorization: `Bearer ${token}` };
+
+    assert.equal((await fetch(`${url}/api/auth/me`, { headers })).status, 200);
+    dependenciaActiva = 0;
+    const rechazada = await fetch(`${url}/api/auth/me`, { headers });
+    assert.equal(rechazada.status, 403);
+    const login = await fetch(`${url}/api/auth/login`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: usuario.email, password: 'Password-de-prueba-123' })
+    });
+    assert.equal(login.status, 403);
+
+    dependenciaActiva = 1;
+    assert.equal((await fetch(`${url}/api/auth/me`, { headers })).status, 401);
 });
 
 test('el login sin cuenta ejecuta una comparación bcrypt ficticia equivalente', async t => {
@@ -111,14 +151,14 @@ test('el login migrado de scrypt a bcrypt emite la sesión con el hash vigente',
     t.after(() => revocarSesiones(usuario.id));
     t.mock.method(pool, 'execute', async (sql, valores) => {
         if (sql.includes('WHERE u.email')) {
-            return [[{ ...usuario, password: passwordGuardada, dependencia_nombre: null }]];
+            return [[{ ...usuario, password: passwordGuardada, dependencia_nombre: null, dependencia_activa: null }]];
         }
         if (sql.includes('UPDATE usuarios SET password')) {
             passwordGuardada = valores[0];
             return [{ affectedRows: 1 }];
         }
         if (sql.includes('FROM usuarios u')) {
-            return [[{ ...usuario, password: passwordGuardada, dependencia_nombre: null }]];
+            return [[{ ...usuario, password: passwordGuardada, dependencia_nombre: null, dependencia_activa: null }]];
         }
         throw new Error(`Consulta inesperada: ${sql}`);
     });

@@ -193,9 +193,20 @@ router.post('/traslados/:id/decision', permitirRoles('administrador', 'ventanill
         if (decision === 'rechazada' && req.body.destino_id != null) throw fallo(400, 'Un rechazo no tiene destino aprobado.');
         const destino = decision === 'aprobada' ? entero(req.body.destino_id, 'destino_id') : null;
         const firma = huella([decision, destino, motivo]);
-        // Esta lectura solo localiza el padre; los datos se validan de nuevo tras bloquearlo.
-        const [referencias] = await connection.execute('SELECT numero_radicado FROM solicitudes_traslado WHERE id = ?', [id]);
+        // Localiza el padre y las dependencias que la decisión/auditoría referenciarán.
+        const [referencias] = await connection.execute(
+            'SELECT numero_radicado, origen_id FROM solicitudes_traslado WHERE id = ?', [id]);
         if (!referencias.length) throw fallo(404, 'Solicitud no encontrada.');
+        // La respuesta bloquea primero la dependencia del funcionario y luego el
+        // radicado. Mantener el mismo orden evita un deadlock cuando la auditoría
+        // de la decisión necesita referenciar la dependencia de origen.
+        const dependenciasBloqueo = [...new Set([
+            Number(referencias[0].origen_id),
+            ...(destino ? [destino] : [])
+        ])].sort((a, b) => a - b);
+        for (const dependenciaId of dependenciasBloqueo) {
+            await connection.execute('SELECT id FROM dependencias WHERE id = ? FOR UPDATE', [dependenciaId]);
+        }
         const radicado = await bloquearRadicado(connection, referencias[0].numero_radicado);
         const [rows] = await connection.execute('SELECT * FROM solicitudes_traslado WHERE id = ? FOR UPDATE', [id]);
         const solicitud = rows[0];

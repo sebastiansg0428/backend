@@ -949,10 +949,11 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         await pool.execute('UPDATE dependencias SET activo=0 WHERE id=?', [dependencias[1]]);
         try {
             assert.equal((await pedir(1, '/api/respuestas-internas?pagina=1')).status, 403);
-            assert.equal((await pedir(1, `/api/respuestas-internas/${r.id}`)).status, 404);
+            assert.equal((await pedir(1, `/api/respuestas-internas/${r.id}`)).status, 401);
             assert.equal((await pedir(2, `/api/respuestas-internas/${r.id}`)).status, 200);
             assert.equal((await responder(0, await interno())).status, 409);
         } finally { await pool.execute('UPDATE dependencias SET activo=1 WHERE id=?', [dependencias[1]]); }
+        tokens[1] = crearSesion(actor.id, 'no-es-una-clave-utilizable');
         const mismo = await interno();
         await pool.execute('UPDATE radicados SET dependencia_remitente_id=? WHERE numero_radicado=?', [dependencias[0], mismo]);
         assert.equal((await responder(0, mismo)).status, 201);

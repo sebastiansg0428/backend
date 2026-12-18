@@ -59,7 +59,7 @@ test('rechaza eventos fuera del catalogo y actores sin identidad autenticada', a
 test('historial pagina con cursor y omite IP y sesion de la API', async t => {
     const usuario = {
         id: 72, nombre: 'Auditoría de prueba', rol: 'funcionario',
-        dependencia_id: 4, dependencia_nombre: 'Planeación', activo: 1,
+        dependencia_id: 4, dependencia_nombre: 'Planeación', dependencia_activa: 1, activo: 1,
         password: 'hash-de-prueba'
     };
     const token = crearSesion(usuario.id, usuario.password);

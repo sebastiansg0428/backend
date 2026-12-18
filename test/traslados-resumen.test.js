@@ -45,7 +45,7 @@ test('resumen no incluye destinos sugeridos ni inventa oficinas sin evidencia', 
 
 test('API resumen exige acceso actual, no amplia comprobantes historicos ni expone actores', async t => {
     const usuarios = [
-        { id: 9121, nombre: 'Fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Origen fixture', activo: 1 },
+        { id: 9121, nombre: 'Fixture', rol: 'funcionario', dependencia_id: 3, dependencia_nombre: 'Origen fixture', dependencia_activa: 1, activo: 1 },
         { id: 9122, nombre: 'Fixture', rol: 'administrador', dependencia_id: null, activo: 1 },
         { id: 9123, nombre: 'Fixture', rol: 'ventanilla', dependencia_id: null, activo: 1 },
     ].map(u => ({ ...u, password: 'hash-de-prueba' }));

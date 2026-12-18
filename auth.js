@@ -108,8 +108,8 @@ async function autenticar(req, res, next) {
     }
     try {
         const [rows] = await pool.execute(
-            `SELECT u.id, u.nombre, u.email, u.rol, u.dependencia_id, u.activo,
-                    u.password, d.nombre AS dependencia_nombre
+             `SELECT u.id, u.nombre, u.email, u.rol, u.dependencia_id, u.activo,
+                     u.password, d.nombre AS dependencia_nombre, d.activo AS dependencia_activa
              FROM usuarios u
              LEFT JOIN dependencias d ON d.id = u.dependencia_id
              WHERE u.id = ?`,
@@ -120,8 +120,13 @@ async function autenticar(req, res, next) {
             return errorHTTP(res, 403, 'La cuenta esta inactiva. Contacta al administrador.');
         }
         if (!rows[0] || !configuracionUsuarioValida(rows[0]) ||
-            (rows[0].rol === 'funcionario' && !rows[0].dependencia_nombre)) {
-            sesiones.delete(clave);
+            (rows[0].rol === 'funcionario' &&
+                (!rows[0].dependencia_nombre || rows[0].dependencia_activa !== 1))) {
+            if (rows[0]?.rol === 'funcionario' && rows[0].dependencia_activa !== 1) {
+                revocarSesiones(rows[0].id);
+            } else {
+                sesiones.delete(clave);
+            }
             return errorHTTP(res, 403, 'El usuario no tiene una asignacion de rol y dependencia valida.');
         }
         if (!huellaCoincide(sesion, rows[0].password)) {
@@ -140,7 +145,8 @@ async function autenticar(req, res, next) {
 
 async function revalidarCuentaParaCommit(connection, usuarioId) {
     const [rows] = await connection.execute(
-        `SELECT u.id, u.rol, u.dependencia_id, u.activo, d.nombre AS dependencia_nombre
+         `SELECT u.id, u.rol, u.dependencia_id, u.activo, d.nombre AS dependencia_nombre,
+                 d.activo AS dependencia_activa
          FROM usuarios u
          LEFT JOIN dependencias d ON d.id = u.dependencia_id
          WHERE u.id = ?
@@ -149,8 +155,9 @@ async function revalidarCuentaParaCommit(connection, usuarioId) {
     );
     const usuario = rows[0];
     return Boolean(usuario && usuario.activo === 1 &&
-        configuracionUsuarioValida(usuario) &&
-        (usuario.rol !== 'funcionario' || usuario.dependencia_nombre));
+         configuracionUsuarioValida(usuario) &&
+         (usuario.rol !== 'funcionario' ||
+             (usuario.dependencia_nombre && usuario.dependencia_activa === 1)));
 }
 
 async function bloquearCatalogoDependencias(connection) {
@@ -326,7 +333,7 @@ router.post('/auth/login', async (req, res, next) => {
         }
         await limitesLogin.esperarDemora(reserva.demoraMs);
         const [rows] = await pool.execute(
-            `SELECT u.*, d.nombre AS dependencia_nombre
+             `SELECT u.*, d.nombre AS dependencia_nombre, d.activo AS dependencia_activa
              FROM usuarios u LEFT JOIN dependencias d ON d.id = u.dependencia_id
              WHERE u.email = ? LIMIT 1`,
             [email.trim().toLowerCase()]
@@ -345,6 +352,11 @@ router.post('/auth/login', async (req, res, next) => {
         }
         if (!configuracionUsuarioValida(usuario)) {
             return errorHTTP(res, 403, 'El usuario tiene una configuracion de rol o dependencia invalida.');
+        }
+        if (usuario.rol === 'funcionario' &&
+            (!usuario.dependencia_nombre || usuario.dependencia_activa !== 1)) {
+            revocarSesiones(usuario.id);
+            return errorHTTP(res, 403, 'La dependencia del usuario esta inactiva.');
         }
         let hashVigente = usuario.password;
         if (usuario.password.startsWith('scrypt:') &&
@@ -456,6 +468,9 @@ router.patch('/dependencias/:id/estado', autenticar, permitirRoles('administrado
         connection = await pool.getConnection();
         await connection.beginTransaction();
         await bloquearCatalogoDependencias(connection);
+        const [funcionarios] = activo === 0
+            ? await connection.execute('SELECT id FROM usuarios WHERE dependencia_id = ?', [id])
+            : [[]];
         const [result] = await connection.execute('UPDATE dependencias SET activo = ? WHERE id = ?', [activo, id]);
         if (!result.affectedRows) {
             reversionIntentada = true;
@@ -466,6 +481,9 @@ router.patch('/dependencias/:id/estado', autenticar, permitirRoles('administrado
             await asignarDependenciaARadicadosGlobales(connection, req, id);
         }
         await connection.commit();
+        if (activo === 0) {
+            for (const funcionario of funcionarios) revocarSesiones(funcionario.id);
+        }
         res.json({
             success: true, dependencia: { id, activo },
             message: activo === 1 ? 'Dependencia activada.' : 'Dependencia inactivada.'

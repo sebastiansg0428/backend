@@ -7,7 +7,7 @@ const { crearSesion, revocarSesiones } = require('../auth');
 
 test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin respuesta', async t => {
     const usuario = { id: 95, nombre: 'Funcionario', rol: 'funcionario',
-        dependencia_id: 3, dependencia_nombre: 'Talento Humano', activo: 1, password: 'hash-de-prueba' };
+        dependencia_id: 3, dependencia_nombre: 'Talento Humano', dependencia_activa: 1, activo: 1, password: 'hash-de-prueba' };
     const token = crearSesion(usuario.id, usuario.password);
     t.after(() => revocarSesiones(usuario.id));
     let regla = 0;
@@ -23,6 +23,9 @@ test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin
     t.mock.method(pool, 'getConnection', async () => ({
         async beginTransaction() {}, async commit() {}, async rollback() {}, release() {},
         async execute(sql, valores) {
+            if (sql.includes('FROM usuarios u') && sql.includes('FOR UPDATE')) {
+                return [[{ ...usuario, dependencia_activa: 1 }]];
+            }
             if (sql.includes("FROM solicitudes_traslado")) return [[]];
             if (sql.includes('SELECT estado, destino_todas_dependencias')) {
                 assert.match(sql, /FOR UPDATE/);
@@ -37,7 +40,7 @@ test('Enterado cierra solo informativos, por destino, con fecha y auditoría sin
                 assert.deepEqual(valores, ['RAD-INFO', 3]);
                 return [[{
                     id: 50, estado, dependencia_id: 3,
-                    dependencia_nombre: 'Talento Humano'
+                    dependencia_nombre: 'Talento Humano', dependencia_activa: 1
                 }]];
             }
             if (sql.includes("SELECT id FROM historial_radicado") &&

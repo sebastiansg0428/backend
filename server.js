@@ -1743,6 +1743,12 @@ app.post(
             // Guardamos respuesta, PDFs, cambio de estado y fecha en una sola
             // transacción: si una parte falla, no queda una respuesta incompleta.
             await connection.beginTransaction();
+            if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+                reversionIntentada = true;
+                await connection.rollback();
+                (req.files || []).forEach(eliminarArchivoSubido);
+                return responderError(res, 403, 'La cuenta o su dependencia ya no esta activa.');
+            }
             const filtro = filtroDependencia(req.usuario, 'r');
             const [radicados] = await connection.execute(
                 `SELECT r.estado, r.destino_todas_dependencias, r.requiere_respuesta,
@@ -1980,6 +1986,11 @@ app.put(
         try {
             connection = await pool.getConnection();
             await connection.beginTransaction();
+            if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+                reversionIntentada = true;
+                await connection.rollback();
+                return responderError(res, 403, 'La cuenta o su dependencia ya no esta activa.');
+            }
             const filtro = filtroGestionRadicado(req.usuario, 'radicados');
             const [actuales] = await connection.execute(
                 `SELECT estado, destino_todas_dependencias, requiere_respuesta,

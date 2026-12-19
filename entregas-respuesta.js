@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { randomUUID, createHash } = require('node:crypto');
 const pool = require('./db');
-const { autorizarRadicado, permitirRoles } = require('./auth');
+const { autorizarRadicado, permitirRoles, revalidarCuentaParaCommit } = require('./auth');
 const { opcionesCargaPdf, validarArchivoPdf, validarContenidoPdf } = require('./pdf-adjuntos');
 const { esGlobalConRespuesta, puedeVerContenidoGlobal } = require('./globales');
 const { registrarEventoRadicado } = require('./audit-log');
@@ -391,6 +391,9 @@ function crearRouterEntregas(uploadDir) {
             c = await pool.getConnection();
             await c.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             await c.beginTransaction();
+            if (!await revalidarCuentaParaCommit(c, req.usuario.id)) {
+                throw fallo(403, 'La cuenta o su dependencia ya no esta activa.');
+            }
             const respuesta = await respuestaElegible(c, req.params.numero_radicado, true);
             const [replay] = await c.execute('SELECT id,respuesta_id,huella FROM registros_entrega_respuesta WHERE actor_id=? AND clave=?', [req.usuario.id, datos.clave]);
             if (replay.length) {
@@ -506,6 +509,9 @@ function crearRouterEntregas(uploadDir) {
             c = await pool.getConnection();
             await c.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             await c.beginTransaction();
+            if (!await revalidarCuentaParaCommit(c, req.usuario.id)) {
+                throw fallo(403, 'La cuenta o su dependencia ya no esta activa.');
+            }
             const respuesta = await respuestaElegible(c, req.params.numero_radicado, true);
             const [rows] = await c.execute('SELECT id,anulado_en_utc,motivo_anulacion FROM registros_entrega_respuesta WHERE id=? AND respuesta_id=? FOR UPDATE', [registroId, respuesta]);
             if (!rows.length) throw fallo(404, 'Registro de entrega no encontrado.');

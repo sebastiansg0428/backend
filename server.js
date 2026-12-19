@@ -1053,6 +1053,9 @@ app.post('/api/tipos-tramite', protegerAdministracion, async (req, res) => {
     try {
         connection = await pool.getConnection();
         await connection.beginTransaction();
+        if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+            throw Object.assign(new Error('La cuenta o su dependencia ya no esta activa.'), { status: 403 });
+        }
         const [result] = await connection.execute(
             `INSERT INTO tipos_tramite (codigo, nombre, categoria_general, requiere_respuesta)
              VALUES (?, ?, ?, ?)`,
@@ -1072,6 +1075,7 @@ app.post('/api/tipos-tramite', protegerAdministracion, async (req, res) => {
         });
     } catch (error) {
         ({ connection, error } = await revertirTrasError(connection, error));
+        if (error.status === 403) return responderError(res, 403, error.message);
         if (error.code === 'ER_DUP_ENTRY') {
             return responderError(res, 409, 'Ya existe un tipo de trámite con ese código o nombre.');
         }
@@ -1107,6 +1111,11 @@ app.post('/api/terminos-legales', protegerAdministracion, async (req, res) => {
     try {
         connection = await pool.getConnection();
         await connection.beginTransaction();
+        if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+            reversionIntentada = true;
+            await connection.rollback();
+            return responderError(res, 403, 'La cuenta o su dependencia ya no esta activa.');
+        }
         const [tipos] = await connection.execute(
             'SELECT id FROM tipos_tramite WHERE id = ? AND activo = TRUE FOR UPDATE',
             [tipoId]
@@ -1209,6 +1218,10 @@ app.patch(
         try {
             connection = await pool.getConnection();
             await connection.beginTransaction();
+            if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+                await connection.rollback();
+                return responderError(res, 403, 'La cuenta o su dependencia ya no esta activa.');
+            }
             const [radicados] = await connection.execute(
                 `SELECT r.numero_radicado, r.tipo_comunicacion, r.destino_todas_dependencias,
                         r.requiere_respuesta, r.dependencia_responsable_id,
@@ -1617,6 +1630,11 @@ app.post(
         try {
             connection = await pool.getConnection();
             await connection.beginTransaction();
+            if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+                reversionIntentada = true;
+                await connection.rollback();
+                return responderError(res, 403, 'La cuenta o su dependencia ya no esta activa.');
+            }
             const [radicados] = await connection.execute(
                 `SELECT r.estado, rt.fecha_limite_actual, r.requiere_respuesta
                  FROM radicados AS r

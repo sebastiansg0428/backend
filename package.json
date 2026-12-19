@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node scripts/run-tests.cjs",
+    "test:sec111": "set NODE_ENV=test&& node --experimental-test-isolation=none --test test/revalidacion-transaccional.test.js",
     "test:mysql": "node scripts/run-tests.cjs --mysql",
     "test:migraciones:portal:aislado": "node scripts/probar-migraciones-portal-aislado.js --confirmar-base-temporal",
     "test:loopback": "node scripts/test-loopback.cjs",

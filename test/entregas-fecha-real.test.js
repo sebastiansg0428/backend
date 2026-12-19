@@ -106,6 +106,14 @@ test('entregas HTTP: contrato3, fecha anterior, dos fechas, replay legado, orden
             release() {},
             async execute(sql, v = []) {
                 sqlLeido.push(sql);
+                if (sql.includes('FROM usuarios u')) {
+                    assert.deepEqual(v, [1]);
+                    return [[{
+                        id: 1, rol, activo: 1,
+                        dependencia_id: rol === 'funcionario' ? 3 : null,
+                        dependencia_nombre: 'Oficina', dependencia_activa: 1
+                    }]];
+                }
                 if (sql.includes('SELECT numero_radicado,tipo_comunicacion')) return [[{
                     numero_radicado: 'RAD-FIXTURE', tipo_comunicacion: 'Externa',
                     destino_todas_dependencias: 0, requiere_respuesta: 1,

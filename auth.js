@@ -417,6 +417,9 @@ router.post('/dependencias', autenticar, permitirRoles('administrador'), async (
     try {
         connection = await pool.getConnection();
         await connection.beginTransaction();
+        if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+            throw Object.assign(new Error('La cuenta o su dependencia ya no esta activa.'), { status: 403 });
+        }
         await bloquearCatalogoDependencias(connection);
         const [result] = await connection.execute('INSERT INTO dependencias (nombre) VALUES (?)', [nombre]);
         await asignarDependenciaARadicadosGlobales(connection, req, result.insertId);
@@ -424,6 +427,7 @@ router.post('/dependencias', autenticar, permitirRoles('administrador'), async (
         res.status(201).json({ success: true, dependencia: { id: result.insertId, nombre, activo: 1 } });
     } catch (error) {
         ({ connection, error } = await revertirTrasError(connection, error));
+        if (error.status === 403) return errorHTTP(res, 403, error.message);
         next(error);
     } finally {
         if (connection) connection.release();
@@ -467,6 +471,11 @@ router.patch('/dependencias/:id/estado', autenticar, permitirRoles('administrado
     try {
         connection = await pool.getConnection();
         await connection.beginTransaction();
+        if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+            reversionIntentada = true;
+            await connection.rollback();
+            return errorHTTP(res, 403, 'La cuenta o su dependencia ya no esta activa.');
+        }
         await bloquearCatalogoDependencias(connection);
         const [funcionarios] = activo === 0
             ? await connection.execute('SELECT id FROM usuarios WHERE dependencia_id = ?', [id])

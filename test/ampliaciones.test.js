@@ -42,6 +42,10 @@ test('ampliaciones preservan respuestas y limpian conexiones ante fallos', async
                         if (escenario === 'inicio') throw errorOriginal;
                     },
                     async execute(sql, valores) {
+                        if (sql.includes('FROM usuarios u')) {
+                            assert.deepEqual(valores, [usuario.id]);
+                            return [[{ ...usuario, activo: 1, rol: 'administrador', dependencia_id: null }]];
+                        }
                         assert.ok(sql.includes('?'));
                         if (/SELECT r.estado/.test(sql)) {
                             eventos.push('consulta');

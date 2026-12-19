@@ -129,6 +129,7 @@ test('traslados: contratos HTTP, replay y rollback sin MySQL', async t => {
                     },
                     async execute(sql, valores = []) {
                         pasos.push(sql);
+                        if (sql.includes('FROM usuarios u')) return [[usuario]];
                         if (sql.includes('FROM radicados WHERE')) return [[{ ...radicado }]];
                         if (sql.includes('SELECT id FROM dependencias WHERE id = ? FOR UPDATE')) return [[{ id: valores[0] }]];
                         if (sql.includes('SELECT id, nombre FROM dependencias')) return [valores[0] === 4 ? [{ id: 4, nombre: 'Destino' }] : []];

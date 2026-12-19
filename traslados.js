@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const pool = require('./db');
-const { permitirRoles, autorizarRadicado } = require('./auth');
+const { permitirRoles, autorizarRadicado, revalidarCuentaParaCommit } = require('./auth');
 const { esEstadoFinal } = require('./estados');
 const { registrarEventoRadicado } = require('./audit-log');
 const { revertirTrasError } = require('./transacciones');
@@ -148,6 +148,9 @@ router.post('/radicados/:numero_radicado/traslados', permitirRoles('funcionario'
         const motivo = texto(req.body.motivo, 'El motivo');
         const numero = req.params.numero_radicado;
         const firma = huella([numero, destino, motivo]);
+        if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+            throw fallo(403, 'La cuenta o su dependencia ya no esta activa.');
+        }
         const radicado = await bloquearRadicado(connection, numero);
         const [previas] = await connection.execute(
             'SELECT * FROM solicitudes_traslado WHERE solicitante_id = ? AND clave_solicitud = ? FOR UPDATE',
@@ -206,6 +209,9 @@ router.post('/traslados/:id/decision', permitirRoles('administrador', 'ventanill
         ])].sort((a, b) => a - b);
         for (const dependenciaId of dependenciasBloqueo) {
             await connection.execute('SELECT id FROM dependencias WHERE id = ? FOR UPDATE', [dependenciaId]);
+        }
+        if (!await revalidarCuentaParaCommit(connection, req.usuario.id)) {
+            throw fallo(403, 'La cuenta o su dependencia ya no esta activa.');
         }
         const radicado = await bloquearRadicado(connection, referencias[0].numero_radicado);
         const [rows] = await connection.execute('SELECT * FROM solicitudes_traslado WHERE id = ? FOR UPDATE', [id]);

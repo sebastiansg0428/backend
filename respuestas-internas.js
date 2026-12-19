@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('node:path');
 const pool = require('./db');
+const { revalidarCuentaParaCommit } = require('./auth');
 const { verificar, verificarCobertura } = require('./migrations/027_respuestas_internas');
 const { registrarEventoRadicado } = require('./audit-log');
 const { revertirTrasError } = require('./transacciones');
@@ -146,6 +147,7 @@ function crearRouterInternas(uploadDir) {
             if (req.body && Object.keys(req.body).length) throw fallo(400, 'La apertura no acepta actor ni fecha del cliente.');
             c = await pool.getConnection();
             await c.beginTransaction();
+            if (!await revalidarCuentaParaCommit(c, req.usuario.id)) throw fallo(403, 'La cuenta o su dependencia ya no esta activa.');
             const r = await obtener(c, req.usuario, 'ri.id=?', [id(req.params.id)], true);
             if (req.usuario.dependencia_id !== r.dependencia_origen_id || Number(r.origen_activo) !== 1) throw fallo(403, 'Solo la dependencia de origen activa registra apertura.');
             if (!r.primera_apertura_utc) {

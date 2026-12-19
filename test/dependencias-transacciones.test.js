@@ -15,7 +15,7 @@ test('creacion y cambios de estado de dependencias son atomicos', async t => {
     const url = `http://127.0.0.1:${server.address().port}/api/dependencias`;
 
     for (const operacion of ['crear', 'activar', 'inactivar']) {
-        const escenarios = ['exito', 'conexion', 'inicio', 'commit', 'rollback'];
+        const escenarios = ['exito', 'conexion', 'inicio', 'commit', 'rollback', 'revocado'];
         if (operacion !== 'inactivar') escenarios.push('asignacion');
         if (operacion === 'crear') escenarios.push('duplicado');
         else escenarios.push('inexistente', 'inexistente-rollback');
@@ -46,6 +46,12 @@ test('creacion y cambios de estado de dependencias son atomicos', async t => {
                         },
                         async execute(sql, valores) {
                             assert.equal(abierta, true);
+                            if (sql.includes('FROM usuarios u')) {
+                                assert.deepEqual(valores, [usuario.id]);
+                                return [[{ ...usuario,
+                                    activo: escenario === 'revocado' ? 0 : 1,
+                                    dependencia_id: null }]];
+                            }
                             if (sql === 'SELECT id FROM dependencias ORDER BY id FOR UPDATE') {
                                 eventos.push('catalogo');
                                 return [[{ id: 2 }]];
@@ -134,8 +140,13 @@ test('creacion y cambios de estado de dependencias son atomicos', async t => {
                     }
                     assert.equal(seguimientos.length, operacion === 'inactivar' ? 1 : 2);
                 } else {
-                    assert.equal(respuesta.status, escenario === 'duplicado' ? 409 : escenario === 'inexistente' ? 404 : 500);
+                    const esperado = { duplicado: 409, inexistente: 404, revocado: 403 }[escenario] || 500;
+                    assert.equal(respuesta.status, esperado);
                     assert.equal(resultado.success, false);
+                    if (escenario === 'revocado') {
+                        assert.equal(resultado.message, 'La cuenta o su dependencia ya no esta activa.');
+                        assert.deepEqual(eventos, ['conexion', 'inicio', 'rollback', 'release']);
+                    }
                     if (!escenario.endsWith('rollback')) assert.deepEqual({ dependencias, seguimientos }, anterior);
                     if (escenario === 'conexion') {
                         assert.deepEqual(eventos, ['conexion']);

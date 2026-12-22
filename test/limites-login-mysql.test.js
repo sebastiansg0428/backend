@@ -5,6 +5,7 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const path = require('node:path');
 const { crearEntornoMysql } = require('../test-support/mysql-aislado.cjs');
+const { entornoProceso } = require('../test-support/mariadb-local.cjs');
 
 test('MySQL comparte limites entre IPs y procesos, serializa concurrencia y conserva ventanas', {
     skip: process.env.TEST_LOGIN_MYSQL !== '1'
@@ -30,7 +31,10 @@ test('MySQL comparte limites entre IPs y procesos, serializa concurrencia y cons
             .then(r => console.log(JSON.stringify(r)))
             .catch(e => { console.error(e); process.exitCode = 1; })
             .finally(() => pool.end());
-    `, cuenta, `${red}:1`], { cwd: path.join(__dirname, '..') });
+    `, cuenta, `${red}:1`], {
+        cwd: path.join(__dirname, '..'),
+        env: entornoProceso(entorno.nombre),
+    });
     assert.match(stdout, /"permitido":true/);
     assert.match(stdout, /"demoraMs":[1-9]/);
     for (let i = 0; i < 100; i++) {
@@ -44,4 +48,5 @@ test('MySQL comparte limites entre IPs y procesos, serializa concurrencia y cons
     const [rows] = await pool.execute('SELECT cantidad FROM limites_login WHERE ambito = ? AND clave = ?',
         [cuentaClave.ambito, cuentaClave.clave]);
     assert.equal(rows[0].cantidad, 1);
+    entorno.marcarVerificada();
 });

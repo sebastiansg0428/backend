@@ -42,4 +42,12 @@ async function validarContenidoPdf(contenido) {
         return invalido;
     }
 }
-module.exports = { filtroPdf, opcionesCargaPdf, validarArchivoPdf, validarContenidoPdf };
+// SEC-112: las descargas autenticadas no deben quedar en cachés compartidas.
+const CABECERAS_DESCARGA_PRIVADA = Object.freeze({
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff'
+});
+
+module.exports = {
+    filtroPdf, opcionesCargaPdf, validarArchivoPdf, validarContenidoPdf, CABECERAS_DESCARGA_PRIVADA
+};

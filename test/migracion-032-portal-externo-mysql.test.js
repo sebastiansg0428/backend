@@ -1,27 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
 const { crearEntornoMysql } = require('../test-support/mysql-aislado.cjs');
-const { TABLA_ACCESO, TABLA_ENTREGA, DDL_ACCESO, DDL_ENTREGA,
-    inspeccionarPortalExterno, migrarPortalExterno } = require('../migrations/032_portal_externo_ciudadano');
+const { DDL_ACCESO, DDL_ENTREGA, migrarPortalExterno } =
+    require('../migrations/032_portal_externo_ciudadano');
+const { TABLAS, migrar: migrarPortalCompatible } =
+    require('../migrations/035_portal_esquema_compatible');
 
 const habilitada = process.env.TEST_MIGRACION_032_MYSQL === '1';
 
-function ejecutarCli(argumentos) {
-    return new Promise((resolve, reject) => {
-        const proceso = spawn(process.execPath, ['migrations/032_portal_externo_ciudadano.js', ...argumentos], {
-            cwd: process.cwd(), env: process.env, stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        let salida = '';
-        let error = '';
-        proceso.stdout.on('data', fragmento => { salida += fragmento; });
-        proceso.stderr.on('data', fragmento => { error += fragmento; });
-        proceso.on('error', reject);
-        proceso.on('close', codigo => resolve({ codigo, salida, error }));
-    });
-}
-
-test('032 portal externo usa solo una base temporal y crea el esquema aditivo', {
+test('032 no se aplica directamente al esquema limpio; 035 conserva la definición compatible', {
     skip: !habilitada,
 }, async t => {
     const entorno = await crearEntornoMysql(t, 'portal');
@@ -29,45 +16,39 @@ test('032 portal externo usa solo una base temporal y crea el esquema aditivo', 
     entorno.registrarPool(pool);
     const [[baseActual]] = await pool.query('SELECT DATABASE() AS nombre');
     assert.equal(baseActual.nombre, entorno.nombre);
-    // La base fuente puede tener 032 aplicada. La prueba fuerza un esquema
-    // ausente únicamente dentro de la base temporal que acaba de crear.
-    await pool.query(`DROP TABLE IF EXISTS \`${TABLA_ENTREGA}\``);
-    await pool.query(`DROP TABLE IF EXISTS \`${TABLA_ACCESO}\``);
     assert.doesNotMatch(`${DDL_ACCESO}\n${DDL_ENTREGA}`, /\bDROP\s+TABLE\b/i);
 
-    assert.deepEqual(await inspeccionarPortalExterno(pool), {
-        estado: 'ausente', cambios: 2, acciones: ['crear_acceso', 'crear_entrega'],
+    for (const tabla of TABLAS) await pool.query(`DROP TABLE \`${tabla}\``);
+    await assert.rejects(
+        migrarPortalExterno(pool, { aplicar: true }),
+        /032|foreign|incompatible/i
+    );
+
+    // Las tablas históricas parcialmente creadas solo se retiran en este esquema
+    // temporal; la instalación limpia soportada vuelve a instalarse con 035.
+    for (const tabla of TABLAS) await pool.query(`DROP TABLE IF EXISTS \`${tabla}\``);
+    assert.deepEqual(await migrarPortalCompatible(pool, { aplicar: true }), {
+        estado: 'aplicada', cambios: 4,
     });
-    assert.deepEqual(await migrarPortalExterno(pool), { estado: 'pendiente', cambios: 2 });
-
-    let cli = await ejecutarCli(['--verificar']);
-    assert.equal(cli.codigo, 0, cli.error);
-    assert.match(cli.salida, /Migracion 032 pendiente/);
-
-    assert.deepEqual(await migrarPortalExterno(pool, { aplicar: true }), { estado: 'aplicada', cambios: 2 });
-    assert.deepEqual(await migrarPortalExterno(pool, { aplicar: true }), { estado: 'aplicada', cambios: 0 });
-
-    cli = await ejecutarCli(['--inspeccionar']);
-    assert.equal(cli.codigo, 0, cli.error);
-    assert.match(cli.salida, /estado: 'aplicada'/);
-    cli = await ejecutarCli(['--verificar']);
-    assert.equal(cli.codigo, 0, cli.error);
-    assert.match(cli.salida, /Migracion 032 aplicada/);
-
-    for (const tabla of [TABLA_ACCESO, TABLA_ENTREGA]) {
-        const [[fila]] = await pool.query(`SELECT COUNT(*) AS cantidad FROM \`${tabla}\``);
-        assert.equal(Number(fila.cantidad), 0);
-    }
-    const [[metadatos]] = await pool.query(`SELECT COUNT(*) AS cantidad
-        FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
-        AND TABLE_NAME IN (?,?) AND ENGINE='InnoDB' AND TABLE_COLLATION='utf8mb4_unicode_ci'`,
-        [TABLA_ACCESO, TABLA_ENTREGA]);
-    assert.equal(Number(metadatos.cantidad), 2);
-
-    await pool.query(`DROP TABLE \`${TABLA_ENTREGA}\``);
-    assert.deepEqual(await inspeccionarPortalExterno(pool), {
-        estado: 'parcial', cambios: 1, acciones: ['crear_entrega'],
+    assert.deepEqual(await migrarPortalCompatible(pool, { aplicar: true }), {
+        estado: 'sin_cambios', cambios: 0,
     });
-    assert.deepEqual(await migrarPortalExterno(pool, { aplicar: true }), { estado: 'aplicada', cambios: 1 });
-    assert.equal((await inspeccionarPortalExterno(pool)).estado, 'aplicada');
+
+    const [[columnas]] = await pool.query(
+        `SELECT COUNT(*) AS total FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (?,?,?,?)
+           AND COLUMN_NAME='numero_radicado'
+           AND COLUMN_TYPE=(SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='radicados'
+               AND COLUMN_NAME='numero_radicado')
+           AND CHARACTER_SET_NAME=(SELECT CHARACTER_SET_NAME FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='radicados'
+               AND COLUMN_NAME='numero_radicado')
+           AND COLLATION_NAME=(SELECT COLLATION_NAME FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='radicados'
+               AND COLUMN_NAME='numero_radicado')`,
+        TABLAS
+    );
+    assert.equal(Number(columnas.total), 4);
+    entorno.marcarVerificada();
 });

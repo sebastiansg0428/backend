@@ -1,21 +1,14 @@
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
+const { obtenerConfiguracion, confirmarInstancia } = require('./mariadb-local.cjs');
 
 async function crearBaseTemporalVacia(t, prefijo) {
-    assert.match(prefijo, /^[a-z]+$/);
+    assert.match(prefijo, /^[a-z]+(?:_[a-z]+)*$/);
     const nombre = `ventanilla_${prefijo}_${randomBytes(6).toString('hex')}`;
-    assert.match(nombre, /^ventanilla_[a-z]+_[a-f0-9]{12}$/);
+    assert.match(nombre, /^ventanilla_[a-z]+(?:_[a-z]+)*_[a-f0-9]{12}$/);
 
     const mysql = require('mysql2/promise');
-    const configuracion = {
-        host: process.env.DB_HOST || 'localhost',
-        user: process.env.DB_USER || 'root',
-        password: process.env.DB_PASSWORD || '',
-        port: process.env.DB_PORT ? Number(process.env.DB_PORT) : 3306,
-        connectTimeout: 10000,
-        dateStrings: true,
-        multipleStatements: true,
-    };
+    const configuracion = obtenerConfiguracion();
     const admin = await mysql.createConnection(configuracion);
     let creada = false;
     let aprobadaParaLimpieza = false;
@@ -53,8 +46,7 @@ async function crearBaseTemporalVacia(t, prefijo) {
         if (errorFinalizacion) throw errorFinalizacion;
     });
 
-    const [[seleccion]] = await admin.query('SELECT DATABASE() AS base');
-    assert.equal(seleccion.base, null);
+    await confirmarInstancia(admin, configuracion);
     const [existentes] = await admin.execute(
         'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=?',
         [nombre]
@@ -65,8 +57,7 @@ async function crearBaseTemporalVacia(t, prefijo) {
     );
     creada = true;
     connection = await mysql.createConnection({ ...configuracion, database: nombre });
-    const [[actual]] = await connection.query('SELECT DATABASE() AS base');
-    assert.equal(actual.base, nombre);
+    await confirmarInstancia(connection, configuracion, nombre);
 
     return {
         nombre,

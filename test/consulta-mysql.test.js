@@ -16,9 +16,7 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     entorno.registrarPool(pool);
     await require('../migrations/031_responsable_global_externo').migrar(pool, { aplicar: true });
     await require('../migrations/036_numero_radicado_respuesta').migrar(pool, { aplicar: true });
-    await require('../migrations/032_portal_externo_ciudadano').migrarPortalExterno(pool, { aplicar: true });
-    await require('../migrations/033_pin_cifrado_portal').migrarPinCifrado(pool, { aplicar: true });
-    await require('../migrations/034_publicacion_portal_ciudadano').migrarPublicacionPortal(pool, { aplicar: true });
+    assert.equal(await require('../migrations/035_portal_esquema_compatible').verificar(pool), true);
     const [[baseActual]] = await pool.execute('SELECT DATABASE() AS nombre');
     assert.equal(baseActual.nombre, entorno.nombre);
     await pool.execute(`ALTER TABLE radicados
@@ -170,7 +168,44 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     assert.equal((await solicitar(2, `/api/alertas?pagina=1&dependencia_id=${dependencias[1]}`)).status, 403);
     const alertas = await (await solicitar(2, `/api/alertas?pagina=1&dependencia_id=${dependencias[0]}`)).json();
     assert.equal(alertas.total, 3);
-    assert.equal((await solicitar(2, `/uploads/${nombreArchivo}`)).status, 200);
+    // SEC-112: la vista agrupada paginada en SQL coincide con una sola página completa.
+    const agrupada = async (pagina, limite) => {
+        const respuesta = await solicitar(0,
+            `/api/radicados?pagina=${pagina}&limite=${limite}&presentacion=agrupada&busqueda=${prefijo}`);
+        assert.equal(respuesta.status, 200);
+        return respuesta.json();
+    };
+    const agrupadaCompleta = await agrupada(1, 100);
+    assert.equal(agrupadaCompleta.total, 32);
+    assert.equal(agrupadaCompleta.radicados.length, 32);
+    assert.equal(new Set(agrupadaCompleta.radicados.map(r => r.numero_radicado)).size, 32);
+    assert.equal(agrupadaCompleta.radicados.find(r => r.numero_radicado === global).asignaciones.length, 2);
+    const agrupadaPorPaginas = [];
+    for (let pagina = 1; pagina <= 7; pagina++) {
+        const parcial = await agrupada(pagina, 5);
+        assert.equal(parcial.total, 32);
+        assert.equal(parcial.paginas, 7);
+        assert.equal(parcial.has_more, pagina < 7);
+        agrupadaPorPaginas.push(...parcial.radicados);
+    }
+    assert.deepEqual(agrupadaPorPaginas, agrupadaCompleta.radicados);
+    // SEC-112: la corrección de dependencia responsable responde 200 y queda auditada.
+    for (const dependencia of [dependencias[0], dependencias[1]]) {
+        const correccion = await solicitar(0, `/api/radicados/${global}/dependencia-responsable`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dependencia_responsable_id: dependencia })
+        });
+        assert.equal(correccion.status, 200);
+        assert.equal((await correccion.json()).dependencia_responsable_id, dependencia);
+    }
+    const historialCorreccion = await (await solicitar(0, `/api/radicados/${global}/historial`)).json();
+    assert.equal(historialCorreccion.historial
+        .filter(e => e.event_type === 'dependencia_responsable_corregida').length, 2);
+    // SEC-112: las descargas protegidas no se pueden almacenar en caché compartida.
+    const descargaPropia = await solicitar(2, `/uploads/${nombreArchivo}`);
+    assert.equal(descargaPropia.status, 200);
+    assert.equal(descargaPropia.headers.get('cache-control'), 'private, no-store');
+    assert.equal(descargaPropia.headers.get('x-content-type-options'), 'nosniff');
     assert.equal((await solicitar(3, `/uploads/${nombreArchivo}`)).status, 404);
     assert.equal((await solicitar(3, `/uploads/${globalNombreArchivo}`)).status, 200);
     let historialPlaneacion = await (await solicitar(3, `/api/radicados/${global}/historial`)).json();
@@ -228,4 +263,5 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
         method: 'POST', body: respuestaGlobal
     })).status, 201);
     assert.equal((await consulta(3, '&criticos=1')).total, 0);
+    entorno.marcarVerificada();
 });

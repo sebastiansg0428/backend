@@ -6,9 +6,6 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { PDFDocument } = require('pdf-lib');
 const { crearEntornoMysql } = require('../test-support/mysql-aislado.cjs');
-const { migrarPortalExterno } = require('../migrations/032_portal_externo_ciudadano');
-const { migrarPinCifrado } = require('../migrations/033_pin_cifrado_portal');
-const { migrarPublicacionPortal } = require('../migrations/034_publicacion_portal_ciudadano');
 
 test('portal externo autentica, protege PDF y cierra entrega con idempotencia hibrida', {
     skip: process.env.TEST_PORTAL_PUBLICO_MYSQL !== '1',
@@ -70,11 +67,7 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         .migrar(pool, { aplicar: true });
     await require('../migrations/036_numero_radicado_respuesta')
         .migrar(pool, { aplicar: true });
-    const resultado032 = await migrarPortalExterno(pool, { aplicar: true });
-    assert.equal(resultado032.estado, 'aplicada');
-    assert.ok([0, 2].includes(resultado032.cambios));
-    assert.deepEqual(await migrarPinCifrado(pool, { aplicar: true }), { estado: 'aplicada', cambios: 1 });
-    assert.deepEqual(await migrarPublicacionPortal(pool, { aplicar: true }), { estado: 'aplicada', cambios: 2 });
+    assert.equal(await require('../migrations/035_portal_esquema_compatible').verificar(pool), true);
 
     const numero = 'RAD-20261203-9001';
     await pool.execute(`INSERT INTO radicados(numero_radicado,tipo_documento,tipo_comunicacion,
@@ -669,4 +662,5 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         'SELECT COUNT(*) AS total FROM entregas_web_ciudadano WHERE numero_radicado=?', [numero]
     );
     assert.equal(Number(conteoTrasVersionObsoleta.total), 1);
+    entorno.marcarVerificada();
 });

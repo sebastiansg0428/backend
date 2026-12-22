@@ -1,78 +1,31 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { randomBytes, randomUUID, createHash } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
 const { once } = require('node:events');
+const { crearEntornoMysql } = require('../test-support/mysql-aislado.cjs');
 
 test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base exclusivamente ficticia', {
     skip: process.env.TEST_TRASLADOS_MYSQL !== '1'
 }, async t => {
-    const mysql = require('mysql2/promise');
-    const nombre = `ventanilla_traslados_${randomBytes(6).toString('hex')}`;
-    assert.match(nombre, /^ventanilla_traslados_[a-f0-9]{12}$/);
-    const source = process.env.TRASLADOS_SCHEMA_DB || process.env.TEST_SCHEMA_DB;
-    assert.equal(source, 'ventanilla_unica_test',
-        'Configura TEST_SCHEMA_DB=ventanilla_unica_test; no se permite consultar otra base fuente.');
-    const admin = await mysql.createConnection({
-        host: process.env.DB_HOST || 'localhost', user: process.env.DB_USER || 'root',
-        password: process.env.DB_PASSWORD || '', dateStrings: true,
-    });
-    const uploads = await fs.mkdtemp(path.join(os.tmpdir(), 'ventanilla-traslados-'));
-    let creada = false;
-    let pool;
+    const entorno = await crearEntornoMysql(t, 'traslados');
+    const { nombre, uploads } = entorno;
+    const pool = require('../db');
+    entorno.registrarPool(pool);
+    const admin = pool;
     let server;
-    const entorno = { DB_NAME: process.env.DB_NAME, UPLOAD_DIR: process.env.UPLOAD_DIR };
-    t.after(async () => {
-        try {
-            if (server) await new Promise((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
-            if (pool) await pool.end();
-            if (creada) await admin.query(`DROP DATABASE \`${nombre}\``);
-        } finally {
-            await admin.end();
-            await fs.rm(uploads, { recursive: true, force: true });
-            for (const [clave, valor] of Object.entries(entorno)) {
-                if (valor === undefined) delete process.env[clave]; else process.env[clave] = valor;
-            }
-        }
-    });
-    const [tablas] = await admin.execute(
-        "SELECT TABLE_NAME AS nombre FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'", [source]);
-    assert.ok(tablas.some(tabla => tabla.nombre === 'intentos_radicacion'), 'El esquema fuente debe tener aplicada 022.');
-    // Solo DDL: nunca se leen ni copian filas de desarrollo.
-    const estructura = [];
-    for (const tabla of tablas) {
-        assert.match(tabla.nombre, /^[a-zA-Z0-9_]+$/);
-        const [ddl] = await admin.query(`SHOW CREATE TABLE \`${source}\`.\`${tabla.nombre}\``);
-        estructura.push(ddl[0]['Create Table']);
-    }
-    await admin.query(`CREATE DATABASE \`${nombre}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
-    creada = true;
-    await admin.query(`USE \`${nombre}\``);
-    await admin.query('SET FOREIGN_KEY_CHECKS = 0');
-    try {
-        for (const ddl of estructura) await admin.query(ddl);
-        // El escenario de 027 pendiente debe existir aunque desarrollo ya la tenga.
-        await admin.query('DROP TABLE IF EXISTS recepciones_internas');
-    } finally { await admin.query('SET FOREIGN_KEY_CHECKS = 1'); }
-    if (!tablas.some(tabla => tabla.nombre === 'solicitudes_traslado')) {
-        await require('../migrations/023_solicitudes_traslado')(admin);
-    }
+    // El fixture simula 027 pendiente únicamente dentro del esquema temporal.
+    await pool.query('DROP TABLE IF EXISTS recepciones_internas');
     await require('../migrations/024_integridad_referencial').migrarIntegridad(admin, { aplicar: true });
     await require('../migrations/025_seguimiento_entrega').migrarEntregas(admin, { aplicar: true });
     await require('../migrations/026_documentos_entrega').migrarDocumentosEntrega(admin, { aplicar: true });
     await require('../migrations/029_fecha_real_entrega').migrarFechaRealEntrega(admin, { aplicar: true });
     await require('../migrations/031_responsable_global_externo').migrar(admin, { aplicar: true });
     await require('../migrations/036_numero_radicado_respuesta').migrar(admin, { aplicar: true });
-    await require('../migrations/032_portal_externo_ciudadano').migrarPortalExterno(admin, { aplicar: true });
-    await require('../migrations/033_pin_cifrado_portal').migrarPinCifrado(admin, { aplicar: true });
-    await require('../migrations/034_publicacion_portal_ciudadano').migrarPublicacionPortal(admin, { aplicar: true });
-    process.env.DB_NAME = nombre;
-    process.env.UPLOAD_DIR = uploads;
-    pool = require('../db');
+    assert.equal(await require('../migrations/035_portal_esquema_compatible').verificar(admin), true);
     const [[basePool]] = await pool.query('SELECT DATABASE() AS nombre');
-    assert.equal(basePool.nombre, nombre, 'El pool de traslados debe apuntar a la base temporal, nunca a ventanilla_unica.');
+    assert.equal(basePool.nombre, nombre, 'El pool de traslados debe apuntar a la base temporal creada desde migraciones.');
     const app = require('../server');
     const { crearSesion, revocarSesiones } = require('../auth');
     const { PDFDocument } = require('pdf-lib');
@@ -128,6 +81,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         return numero;
     }
     server = app.listen(0, '127.0.0.1');
+    entorno.registrarServidor(server);
     await once(server, 'listening');
     const url = `http://127.0.0.1:${server.address().port}`;
     const pedir = (actor, ruta, body, method = 'POST') => fetch(url + ruta, {
@@ -511,6 +465,8 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal((await pedir(2, `${ruta}/${registro.id}/anulacion`, { motivo: 'Otro motivo ficticio.' })).status, 409);
         const descarga = await pedir(0, `${ruta}/${registro.id}/evidencias/${registro.evidencias[0].id}`);
         assert.equal(descarga.status, 200);
+        assert.equal(descarga.headers.get('cache-control'), 'private, no-store');
+        assert.equal(descarga.headers.get('x-content-type-options'), 'nosniff');
         assert.deepEqual(Buffer.from(await descarga.arrayBuffer()), bytesEntrega);
         assert.equal((await (await pedir(2, ruta)).json()).resumen, 'pendiente_de_envio');
         for (let i = 0; i < 26; i++) assert.equal((await entregar(2, numero)).status, 201);
@@ -908,6 +864,8 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal((await pedir(4, ruta)).status, 404);
         const descarga = await pedir(1, ruta);
         assert.equal(descarga.status, 200);
+        assert.equal(descarga.headers.get('cache-control'), 'private, no-store');
+        assert.equal(descarga.headers.get('x-content-type-options'), 'nosniff');
         assert.deepEqual(Buffer.from(await descarga.arrayBuffer()), bytesEntrega);
         assert.equal((await (await pedir(1, `/api/respuestas-internas/${r.id}`)).json()).recepcion.primera_apertura_utc, null);
         const falloApertura = await interno();
@@ -1008,6 +966,7 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal(ajenas.total, 0);
         assert.equal(ajenas.pendientes, 0);
         const [[version]] = await pool.query('SELECT VERSION() AS motor');
-        console.log(JSON.stringify({ motor: version.motor, baseFicticia: nombre, migracion023: true, migracion024: true, carreras: 8, pagina: 25, limpieza: 'base y PDFs se eliminan al terminar' }));
+        console.log(JSON.stringify({ motor: version.motor, baseFicticia: nombre, migracion023: true, migracion024: true, carreras: 8, pagina: 25, limpieza: 'base y PDFs se eliminan solo tras completar todas las comprobaciones' }));
     });
+    entorno.marcarVerificada();
 });

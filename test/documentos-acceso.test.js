@@ -78,6 +78,11 @@ test('originales globales no dependen de respuestas; cada oficina conserva priva
                     });
                     assert.equal(respuesta.status, permitido ? 200 : 404,
                         JSON.stringify({ respondidas, usuario: usuario.id, method, indice }));
+                    if (permitido) {
+                        // SEC-112: ningún PDF autenticado puede quedar en caché compartida.
+                        assert.equal(respuesta.headers.get('cache-control'), 'private, no-store');
+                        assert.equal(respuesta.headers.get('x-content-type-options'), 'nosniff');
+                    }
                     await respuesta.arrayBuffer();
                 }
             }

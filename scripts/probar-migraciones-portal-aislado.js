@@ -3,6 +3,8 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const mysql = require('mysql2/promise');
+const { obtenerConfiguracion, confirmarInstancia, entornoProceso } =
+    require('../test-support/mariadb-local.cjs');
 
 const RAIZ = path.resolve(__dirname, '..');
 const MIGRACIONES = path.join(RAIZ, 'migrations');
@@ -12,14 +14,6 @@ const TABLAS_PORTAL = [
     'publicaciones_portal_respuesta',
     'eventos_portal_respuesta',
 ];
-const VARIABLES_FUENTE = [
-    'TEST_SCHEMA_DB',
-    'TRASLADOS_SCHEMA_DB',
-    'INTEGRIDAD_SCHEMA_DB',
-    'RECOVERY_SCHEMA_DB',
-    'BENCH_SOURCE_DB',
-];
-
 function cliPaso(archivo, argumento = '--aplicar', directorio = 'migrations') {
     return { tipo: 'cli', archivo, argumento, directorio };
 }
@@ -137,9 +131,7 @@ function citarIdentificador(nombre) {
 }
 
 function entornoMigracion(nombre) {
-    const entorno = { ...process.env, NODE_ENV: 'development', DB_NAME: nombre };
-    for (const variable of VARIABLES_FUENTE) delete entorno[variable];
-    return entorno;
+    return entornoProceso(nombre);
 }
 
 async function confirmarBase(connection, esperada) {
@@ -230,14 +222,14 @@ async function ejecutar() {
         return;
     }
 
-    const configuracion = {
-        host: process.env.DB_HOST || 'localhost',
-        user: process.env.DB_USER || 'root',
-        password: process.env.DB_PASSWORD || '',
-        port: process.env.DB_PORT ? Number(process.env.DB_PORT) : 3306,
-        connectTimeout: 10000,
-        multipleStatements: true,
-    };
+    let configuracion;
+    try {
+        configuracion = obtenerConfiguracion();
+    } catch (error) {
+        console.error(error.message);
+        process.exitCode = 1;
+        return;
+    }
     const nombres = [nombreTemporal(), nombreTemporal()];
     const planes = [
         { nombre: nombres[0], ruta: 'limpia 000–031–035', pasos: crearPlanLimpio() },
@@ -250,10 +242,7 @@ async function ejecutar() {
     try {
         for (const plan of planes) validarArchivosPlan(plan.pasos);
         admin = await mysql.createConnection(configuracion);
-        const [[seleccion]] = await admin.query('SELECT DATABASE() AS base');
-        if (seleccion.base !== null) {
-            throw new Error('La conexión administrativa no está aislada; operación detenida.');
-        }
+        await confirmarInstancia(admin, configuracion);
         for (const plan of planes) {
             const temporal = citarIdentificador(plan.nombre);
             const [existentes] = await admin.execute(
@@ -276,10 +265,7 @@ async function ejecutar() {
     } finally {
         if (admin) {
             try {
-                const [[seleccion]] = await admin.query('SELECT DATABASE() AS base');
-                if (seleccion.base !== null) {
-                    throw new Error('La conexión administrativa seleccionó un esquema; no se elimina nada.');
-                }
+                await confirmarInstancia(admin, configuracion);
                 if (completada) {
                     for (const nombre of creadas) {
                         await admin.query(`DROP DATABASE ${citarIdentificador(nombre)}`);
@@ -313,4 +299,5 @@ module.exports = {
     validarArchivosPlan,
     citarIdentificador,
     entornoMigracion,
+    ejecutarPlan,
 };

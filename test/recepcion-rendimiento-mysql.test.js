@@ -159,4 +159,5 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
                 medianaAntes: mediana(antes), medianaDespues: mediana(despues),
                 reduccion: 1 - mediana(despues) / mediana(antes), muestras: 20 }, null, 2));
     });
+    entorno.marcarVerificada();
 });

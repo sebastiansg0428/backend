@@ -212,5 +212,25 @@ Reinicia el backend y actualiza el frontend compatible.
 
 Conserva esta tabla junto con radicados, secuencias y PDFs al respaldar:
 los reintentos despues de un reinicio necesitan su resultado original.
-No tiene purga automatica. El procedimiento de recuperacion ficticia aislada
-esta en el [README principal](../README.md).
+La migración [037_retencion_idempotencia.js](037_retencion_idempotencia.js)
+agrega el índice `creado_en` requerido por la retención. La aplicación conserva
+replay durante 24 horas y limpia oportunistamente lotes de hasta 1.000 intentos
+confirmados vencidos; las reservas con `respuesta_json IS NULL` no se eliminan.
+No es una tarea programada: en periodos sin nuevas radicaciones los registros
+vencidos pueden permanecer almacenados. Inspecciona/verifica antes de aplicar;
+no modifiques 022 ni borres esta tabla por separado del respaldo de expedientes.
+El procedimiento de recuperación ficticia aislada está en el
+[README principal](../README.md).
+
+## Compatibilidad de columnas del portal (038)
+
+Las migraciones históricas 032 y 034 declaran `numero_radicado` con una
+definición que puede diferir de `radicados.numero_radicado`. No las edites ni
+las ejecutes directamente sobre una base limpia. La ruta limpia omite 032–034
+y aplica 035. Para un esquema histórico, la migración nueva
+[038_portal_numero_radicado_compatible.js](038_portal_numero_radicado_compatible.js)
+verifica tipo, charset y colación contra la columna padre, comprueba que no haya
+valores que se truncarían, y luego verifica las cuatro FK del portal. Su DDL
+puede confirmarse parcialmente; inspecciona y verifica en una copia aislada
+antes de aplicarla a cualquier base persistente. La instalación aislada está
+documentada en el [README principal](../README.md).

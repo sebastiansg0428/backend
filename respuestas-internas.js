@@ -8,6 +8,7 @@ const { revertirTrasError } = require('./transacciones');
 const { performance } = require('node:perf_hooks');
 const { crearGuardiaEstructura, errorEstructura, esErrorEstructural } = require('./estructura-interna');
 const { paginaSegura } = require('./paginacion-segura');
+const { CABECERAS_DESCARGA_PRIVADA } = require('./pdf-adjuntos');
 const estructura = crearGuardiaEstructura(verificar);
 
 const fallo = (status, message) => Object.assign(new Error(message), { status });
@@ -135,7 +136,9 @@ function crearRouterInternas(uploadDir) {
             const [docs] = await pool.execute('SELECT ruta_archivo FROM documentos_respuesta WHERE id=? AND respuesta_id=?',
                 [id(req.params.documento), r.respuesta_id]);
             if (!docs.length || !/^respuestas\/[a-zA-Z0-9._-]+\.pdf$/i.test(docs[0].ruta_archivo)) throw fallo(404, 'Documento no encontrado.');
-            res.sendFile(path.normalize(docs[0].ruta_archivo), { root: uploadDir }, e => {
+            res.sendFile(path.normalize(docs[0].ruta_archivo), {
+                root: uploadDir, cacheControl: false, headers: CABECERAS_DESCARGA_PRIVADA
+            }, e => {
                 if (e) next(e.code === 'ENOENT' ? fallo(404, 'El PDF no esta disponible.') : e);
             });
         } catch (e) { next(e); }

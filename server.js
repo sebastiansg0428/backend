@@ -4,7 +4,7 @@ const crearMiddlewareCors = require('./cors');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { opcionesCargaPdf, validarArchivoPdf } = require('./pdf-adjuntos');
+const { opcionesCargaPdf, validarArchivoPdf, CABECERAS_DESCARGA_PRIVADA } = require('./pdf-adjuntos');
 const pool = require('./db');
 const { revertirTrasError } = require('./transacciones');
 const { registrarEventoRadicado } = require('./audit-log');
@@ -224,7 +224,10 @@ app.use('/uploads', autenticar, async (req, res, next) => {
     } catch (error) {
         return next(error);
     }
-}, express.static(uploadDir));
+}, express.static(uploadDir, {
+    cacheControl: false,
+    setHeaders: res => res.set(CABECERAS_DESCARGA_PRIVADA)
+}));
 
 // Configuración de Multer para almacenar el PDF
 const storage = multer.diskStorage({
@@ -2220,6 +2223,12 @@ app.use((error, req, res, next) => {
         const [status, mensaje] = erroresCuerpo[error.type];
         console.warn('Solicitud rechazada al procesar el cuerpo:', error.type);
         return responderError(res, status, mensaje);
+    }
+    if (error?.message === 'Queue limit reached.') {
+        // SEC-112: la cola del pool está llena; rechazo controlado sin detalles internos.
+        console.warn('Solicitud rechazada: la cola de conexiones MySQL está llena.');
+        res.set('Retry-After', '5');
+        return responderError(res, 503, 'El servicio está temporalmente saturado. Intenta de nuevo en unos segundos.');
     }
     console.error('Error procesando la solicitud:', error);
     if (error.code === 'ER_DUP_ENTRY') {

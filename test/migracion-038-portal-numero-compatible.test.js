@@ -74,7 +74,9 @@ test('038 corrige las cuatro tablas históricas y es repetible', async () => {
         estado: 'aplicada', cambios: 0
     });
     assert.equal(connection.consultas.length, 4);
-    assert.ok(connection.consultas.every(sql => /MODIFY COLUMN numero_radicado varchar\(100\)/.test(sql)));
+    assert.ok(connection.consultas.every(sql =>
+        /MODIFY COLUMN numero_radicado varchar\(100\) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL/.test(sql)
+    ));
 });
 
 test('038 detiene la reparación si truncaría un valor histórico', async () => {

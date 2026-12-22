@@ -38,6 +38,7 @@ separada y no como estado.
 | SEC-109 | [Remediación de seguridad de idempotencia, dependencias, migraciones y términos, lote 12](109-remediacion-seguridad-lote-12.md) | completed | — | API, seguridad, migraciones, pruebas |
 | SEC-110 | [Autorización por dependencia activa](110-autorizacion-dependencia-activa.md) | completed | — | API, seguridad, pruebas |
 | SEC-111 | [Revalidación transaccional de operaciones sensibles](111-revalidacion-transaccional-operaciones-sensibles.md) | completed | — | API, seguridad, pruebas |
+| SEC-112 | [Remediación de auditoría, consulta agrupada, cola de conexiones y caché de PDF, lote 13](112-remediacion-seguridad-lote-13.md) | completed | — | API, seguridad, frontend, pruebas |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

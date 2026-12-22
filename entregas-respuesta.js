@@ -5,7 +5,9 @@ const fs = require('node:fs/promises');
 const { randomUUID, createHash } = require('node:crypto');
 const pool = require('./db');
 const { autorizarRadicado, permitirRoles, revalidarCuentaParaCommit } = require('./auth');
-const { opcionesCargaPdf, validarArchivoPdf, validarContenidoPdf } = require('./pdf-adjuntos');
+const {
+    opcionesCargaPdf, validarArchivoPdf, validarContenidoPdf, CABECERAS_DESCARGA_PRIVADA
+} = require('./pdf-adjuntos');
 const { esGlobalConRespuesta, puedeVerContenidoGlobal } = require('./globales');
 const { registrarEventoRadicado } = require('./audit-log');
 const { revertirTrasError } = require('./transacciones');
@@ -556,7 +558,9 @@ function crearRouterEntregas(uploadDir) {
                 JOIN respuestas_radicado rr ON rr.id=er.respuesta_id
                 WHERE e.id=? AND er.id=? AND rr.numero_radicado=?`, [evidencia, registro, req.params.numero_radicado]);
             if (!rows.length || !/^entregas\/entrega-[a-f0-9-]+\.pdf$/.test(rows[0].ruta_archivo)) throw fallo(404, 'Evidencia no encontrada.');
-            res.sendFile(rows[0].ruta_archivo, { root: uploadDir }, error => {
+            res.sendFile(rows[0].ruta_archivo, {
+                root: uploadDir, cacheControl: false, headers: CABECERAS_DESCARGA_PRIVADA
+            }, error => {
                 if (!error) return;
                 if (error.code === 'ENOENT') return next(fallo(404, 'El PDF de evidencia no esta disponible.'));
                 next(error);

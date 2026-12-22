@@ -4,6 +4,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { crearBaseTemporalVacia } = require('../test-support/mysql-temporal-vacia.cjs');
+const { entornoProceso } = require('../test-support/mariadb-local.cjs');
 const {
     crearPlanBase,
     crearPlanHistorico,
@@ -16,7 +17,7 @@ const migraciones = path.join(backend, 'migrations');
 function ejecutarCli(nombreBase, archivo, argumento) {
     return spawnSync(process.execPath, [path.join(migraciones, archivo), argumento], {
         cwd: backend,
-        env: { ...process.env, NODE_ENV: 'development', DB_NAME: nombreBase },
+        env: entornoProceso(nombreBase),
         encoding: 'utf8',
         windowsHide: true,
     });
@@ -41,7 +42,7 @@ async function ejecutarPlan(connection, nombre, plan) {
                 paso.argumento,
             ], {
                 cwd: backend,
-                env: { ...process.env, NODE_ENV: 'development', DB_NAME: nombre },
+                env: entornoProceso(nombre),
                 encoding: 'utf8',
                 windowsHide: true,
             });
@@ -60,7 +61,7 @@ async function ejecutarPlan(connection, nombre, plan) {
 test('035 crea el esquema limpio después de aplicar 000–031 sin una base fuente', {
     skip: !habilitada,
 }, async t => {
-    const entorno = await crearBaseTemporalVacia(t, 'portal35limpio');
+    const entorno = await crearBaseTemporalVacia(t, 'portalclean');
     const { connection, nombre } = entorno;
     await ejecutarPlan(connection, nombre, crearPlanBase());
 
@@ -126,7 +127,7 @@ test('035 crea el esquema limpio después de aplicar 000–031 sin una base fuen
 test('035 no-op preserva esquema y filas del portal legado 032–034', {
     skip: !habilitada,
 }, async t => {
-    const entorno = await crearBaseTemporalVacia(t, 'portal35legado');
+    const entorno = await crearBaseTemporalVacia(t, 'portal_migracion');
     const { connection, nombre } = entorno;
     await ejecutarPlan(connection, nombre, crearPlanHistorico());
 

@@ -287,15 +287,16 @@ Remove-Item Env:\TEST_TRASLADOS_MYSQL
 npm test
 ```
 
-La integracion de rendimiento requiere autorizacion para crear y eliminar su
-base `ventanilla_rendimiento_<12hex>` y uploads temporales. Copia solo DDL
-de `TEST_SCHEMA_DB` (por defecto `ventanilla_unica`), nunca datos ni adjuntos
-activos. Prueba concurrencia, vencimiento exacto con reloj controlado, permisos
-y cobertura sin cache, fallos estructurales, escritura estricta y ausencia de
-`Server-Timing` en produccion. Exige una reduccion de mediana de al menos 50%
-en el ensayo caliente; la variabilidad local puede hacer fallar ese umbral.
-`RECEPCION_PERF_REPORT` permite guardar sus muestras como JSON en una ruta local.
-No activar esta integracion junto con SQL simulado en `npm test`.
+La integración de rendimiento requiere autorización explícita y la instancia
+local MariaDB exclusiva descrita en `TESTING.md`. Crea su base
+`ventanilla_rendimiento_<12hex>` desde migraciones versionadas y uploads
+temporales; no consulta ni clona una base existente. Prueba concurrencia,
+vencimiento exacto con reloj controlado, permisos y cobertura sin caché, fallos
+estructurales, escritura estricta y ausencia de `Server-Timing` en producción.
+Exige una reducción de mediana de al menos 50% en el ensayo caliente; la
+variabilidad local puede hacer fallar ese umbral. `RECEPCION_PERF_REPORT` permite
+guardar sus muestras como JSON en una ruta local. No activar esta integración
+junto con SQL simulado en `npm test`.
 
 Reiniciar el backend para cargar estos cambios de codigo. No se requiere
 modificar el frontend ni aplicar nuevas migraciones; una 027 ausente necesita
@@ -668,19 +669,15 @@ node --test test\traslados-mysql.test.js
 Remove-Item Env:\TEST_TRASLADOS_MYSQL
 ```
 
-La prueba lee solo la estructura de `ventanilla_unica` (o
-`TRASLADOS_SCHEMA_DB=ventanilla_unica_test`), nunca sus registros. Crea una base
-aleatoria exclusiva `ventanilla_traslados_<12 hex>`, aplica 023 alli, genera
-expedientes y PDFs ficticios y comprueba permisos, 25 por pagina, rechazos,
-reintentos simultaneos, unicidad, rollback de auditoria y carreras contra
-respuesta/Enterado. Al terminar elimina exclusivamente esa base y sus PDFs.
-Requiere permisos locales de crear/eliminar esa base y crear triggers de prueba.
-No activar esta prueba junto a otras suites con aislamiento deshabilitado:
-el pool se configura para la base temporal antes de cargar la aplicacion y la
-prueba verifica `SELECT DATABASE()` antes de insertar. La migración 031 se puede
-importar sin inicializar un pool; solo crea el pool al ejecutarse directamente.
-Esto evita que una importación temprana haga que Node reutilice el pool de
-`ventanilla_unica` durante una prueba temporal.
+La prueba crea `ventanilla_traslados_<12 hex>` vacía e instala el esquema desde
+migraciones versionadas; no consulta ni clona otra base. Genera expedientes y
+PDFs ficticios y comprueba permisos, 25 por página, rechazos, reintentos
+simultáneos, unicidad, rollback de auditoría y carreras contra
+respuesta/Enterado. El helper comprueba `SELECT DATABASE()` antes de DDL/DML.
+Solo elimina la base y carpeta creadas por esa ejecución tras completar las
+comprobaciones; ante un fallo las conserva para inspección. Consulta
+[`TESTING.md`](TESTING.md) para la instancia local exclusiva, variables y carpeta
+temporal requeridas.
 
 ## Reintentos seguros de radicacion
 
@@ -691,7 +688,9 @@ radicados, secuencias, usuarios ni documentos existentes.
 `POST /api/radicados` admite `Idempotency-Key` (UUID v4). React crea una clave
 por intento y conserva en memoria el formulario y los PDFs originales.
 La clave pertenece al actor autenticado: el mismo actor, clave y payload
-devuelven el JSON confirmado original, incluso tras reiniciar el backend.
+devuelven el JSON confirmado original durante las primeras 24 horas desde
+`creado_en`, incluso tras reiniciar el backend. Al superar ese plazo, la misma
+clave puede reservarse como un intento nuevo.
 Los campos, nombres, bytes y orden de los PDFs forman la huella SHA-256;
 reutilizar la clave con otros datos devuelve 409. Claves distintas pueden
 representar solicitudes legitimas con el mismo asunto/remitente.
@@ -706,8 +705,12 @@ persistido. Esto puede dejar archivos huerfanos tras un fallo: su eliminacion
 requiere conciliacion con MySQL, no borrado indiscriminado. Los replays
 confirmados eliminan sus uploads temporales nuevos.
 Clientes legados sin este encabezado siguen funcionando, **sin proteccion
-contra duplicados por reintentos**. No hay expiracion ni purga automatica de
-intentos; no borres esta tabla por separado del respaldo de expedientes.
+contra duplicados por reintentos**. La limpieza oportunista elimina como máximo
+1.000 intentos confirmados vencidos por nueva radicación; nunca borra reservas
+en curso (`respuesta_json IS NULL`). La tabla puede conservar temporalmente más
+de 24 horas de registros si no hay nuevas radicaciones o queda acumulación por
+encima de los lotes procesados. No borres esta tabla por separado del respaldo
+de expedientes. La migración 037 agrega el índice que permite acotar esa limpieza.
 
 ## Prueba aislada de respaldo y restauracion
 
@@ -1049,60 +1052,20 @@ Los contadores y candidatos todavia requieren lecturas del conjunto autorizado:
 la paginacion no elimina todo el coste de crecimiento.
 No requiere una nueva migracion ni cambia estados o permisos de documentos.
 
-Validaciones especificas (datos ficticios, nunca base principal):
+Validaciones específicas (datos ficticios):
 
 ```powershell
 node --test test\consulta-paginada.test.js
-$env:DB_NAME = 'ventanilla_unica_test'
-node scripts\medir-consulta.js
-$env:TEST_CONSULTA_MYSQL = '1'
-node --test test\consulta-mysql.test.js
-Remove-Item Env:TEST_CONSULTA_MYSQL
+npm run test:mysql
 ```
 
-La medicion solo lee: compara consulta completa y paginada, p50/p95, bytes y
-EXPLAIN, con 10 muestras por rol disponible. No prepara ni modifica datos.
-La prueba MySQL crea una base nueva `ventanilla_consulta_<12 hex>` y una carpeta
-uploads temporal independiente. Copia solo DDL de `ventanilla_unica` (o de
-`TEST_SCHEMA_DB=ventanilla_unica_test`), nunca filas ni usuarios reales. No usa
-`DB_NAME` como destino ni reutiliza una base preexistente. Al terminar cierra
-servidor/pool y elimina exclusivamente esa base y carpeta. Prueba HTTP, MySQL, documentos, respuesta,
-Enterado y globales; no sustituye una prueba del navegador contra el backend real.
-Se omite por defecto. Ejecutala por separado, no junto a la suite que simula SQL.
-
-Haz la validacion en una base separada, por ejemplo `ventanilla_unica_test`, y
-usa exclusivamente datos ficticios. Para prepararla desde cero, sigue la
-secuencia 000-020 de la seccion de instalacion nueva. Tambien puedes importar
-solo la estructura de una base compatible (sin filas), pero esa alternativa
-no demuestra que la secuencia de instalacion limpia sea ejecutable.
-
-Con la base aislada ya preparada, selecciona esa base antes de iniciar o probar
-el backend:
-
-```powershell
-$env:DB_NAME = 'ventanilla_unica_test'
-$env:PORT = '3001'
-npm start
-```
-
-En otra terminal, configura el mismo `DB_NAME` y ejecuta `npm test`. La prueba
-MySQL de limites de inicio de sesion es optativa y crea su propia base
-`ventanilla_login_<12 hex>` con el mismo mecanismo de solo DDL; el proceso hijo
-hereda esa base para comprobar limites compartidos. Ejecutarla por separado:
-
-```powershell
-$env:DB_NAME = 'ventanilla_unica_test'
-$env:TEST_LOGIN_MYSQL = '1'
-node --test test\limites-login-mysql.test.js
-Remove-Item Env:TEST_LOGIN_MYSQL
-```
-
-Las integraciones de consulta y traslados usan `UPLOAD_DIR` temporal; no escriben
-en uploads activo. Para pruebas manuales de otro servidor aislado configura
-tambien `UPLOAD_DIR` antes de arrancarlo: cambiar solo `DB_NAME` no aisla disco.
-No ejecutes migraciones sobre la base de uso actual para validar una instalacion
-limpia. Las suites opt-in se ejecutan en procesos separados, sin variables
-`TEST_*_MYSQL` activadas al correr `npm test` con SQL simulado.
+`npm run test:mysql` crea sus propios esquemas `ventanilla_*` desde migraciones
+versionadas y usa fixtures ficticios; nunca necesita preparar ni seleccionar
+`ventanilla_unica_test`. También asigna un `UPLOAD_DIR` exclusivo. No uses
+`scripts\medir-consulta.js` bajo este procedimiento: ese diagnóstico conserva
+un contrato antiguo ligado a `ventanilla_unica_test` y requiere una adaptación
+separada antes de volver a autorizarlo. Las instrucciones de instancia,
+variables y limpieza están en [`TESTING.md`](TESTING.md).
 
 ## Origenes permitidos (CORS)
 

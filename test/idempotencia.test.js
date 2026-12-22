@@ -3,7 +3,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const { validarClave, huellaSolicitud, buscarIntento, reservarIntento, confirmarIntento } = require('../idempotencia');
+const {
+    validarClave,
+    huellaSolicitud,
+    buscarIntento,
+    reservarIntento,
+    confirmarIntento,
+    intentoVencido,
+    limpiarIntentosVencidos,
+    RETENCION_INTENTO_MS,
+} = require('../idempotencia');
 const { nombreSeguro } = require('../scripts/probar-recuperacion');
 
 const clave = 'd2776230-9bfc-4679-a50e-96fc2f80b432';
@@ -87,7 +96,6 @@ test('intento ausente o reservado no inventa confirmacion; resultado corrupto se
 });
 
 test('intento confirmado vencido no hace replay y el intento en curso no vence', async () => {
-    const { intentoVencido } = require('../idempotencia');
     const haceDosDias = '2026-12-15 12:00:00.000000';
     const actual = new Date('2026-12-17T12:00:00.000Z');
     const vencido = await buscarIntento({
@@ -100,6 +108,119 @@ test('intento confirmado vencido no hace replay y el intento en curso no vence',
     assert.equal(vencido, null);
     assert.equal(intentoVencido(haceDosDias, actual), true);
     assert.equal(intentoVencido(undefined, actual), false);
+});
+
+test('el replay se conserva hasta cumplir más de 24 horas y vence de forma coherente', async () => {
+    const ahora = new Date('2026-12-17T12:00:00.000Z');
+    const respuesta = { success: true, radicado: 'RAD-ORIGINAL' };
+    const intento = creado_en => ({
+        huella: 'huella-original',
+        respuesta_json: JSON.stringify(respuesta),
+        creado_en,
+    });
+    const connection = creado_en => ({
+        execute: async () => [[intento(creado_en)]],
+    });
+
+    assert.deepEqual(
+        await buscarIntento(connection('2026-12-16 12:00:00.001000'), req, 'huella-original', false, ahora),
+        respuesta
+    );
+    assert.deepEqual(
+        await buscarIntento(connection('2026-12-16 12:00:00.000000'), req, 'huella-original', false, ahora),
+        respuesta
+    );
+    assert.equal(
+        await buscarIntento(connection('2026-12-16 11:59:59.999000'), req, 'huella-nueva', false, ahora),
+        null
+    );
+    assert.equal(intentoVencido('2026-12-16 12:00:00.000000', ahora), false);
+    assert.equal(intentoVencido('2026-12-16 11:59:59.999000', ahora), true);
+});
+
+test('limpieza usa corte de 24 horas, limita el lote y nunca selecciona reservas en curso', async () => {
+    const ahora = new Date('2026-12-17T12:00:00.000Z');
+    let consulta;
+    const afectados = await limpiarIntentosVencidos({
+        execute: async (sql, parametros) => {
+            consulta = { sql, parametros };
+            return [{ affectedRows: 1000 }];
+        },
+    }, ahora);
+
+    assert.equal(afectados, 1000);
+    assert.match(consulta.sql, /respuesta_json IS NOT NULL/);
+    assert.match(consulta.sql, /creado_en < \?/);
+    assert.match(consulta.sql, /ORDER BY creado_en LIMIT 1000/);
+    assert.deepEqual(consulta.parametros, [
+        new Date(ahora.getTime() - RETENCION_INTENTO_MS)
+            .toISOString().replace('T', ' ').replace('Z', ''),
+    ]);
+});
+
+test('una clave confirmada con más de 24 horas se elimina y vuelve a reservarse', async () => {
+    const ahora = new Date('2026-12-17T12:00:00.000Z');
+    const llamadas = [];
+    let intento = {
+        huella: 'huella-anterior',
+        respuesta_json: JSON.stringify({ success: true, radicado: 'RAD-ANTERIOR' }),
+        creado_en: '2026-12-16 11:59:59.999000',
+    };
+    const connection = {
+        execute: async (sql, parametros) => {
+            llamadas.push({ sql, parametros });
+            if (sql.startsWith('DELETE')) {
+                if (sql.includes('actor_id = ?') && intento?.respuesta_json !== null) {
+                    intento = null;
+                }
+                return [{ affectedRows: 0 }];
+            }
+            if (sql.startsWith('INSERT')) {
+                intento ??= {
+                    huella: parametros[2],
+                    respuesta_json: null,
+                    creado_en: '2026-12-17 12:00:00.000000',
+                };
+                return [{ affectedRows: 1 }];
+            }
+            return [[intento ? { ...intento } : undefined].filter(Boolean)];
+        },
+    };
+
+    assert.equal(await reservarIntento(connection, req, 'huella-nueva', ahora), null);
+    assert.match(llamadas[1].sql, /respuesta_json IS NOT NULL AND creado_en < \?/);
+    assert.deepEqual(llamadas[1].parametros, [
+        req.usuario.id,
+        req.claveRadicacion,
+        '2026-12-16 12:00:00.000',
+    ]);
+    assert.match(llamadas[3].sql, /FOR UPDATE$/);
+    assert.equal(intento.huella, 'huella-nueva');
+    assert.equal(intento.respuesta_json, null);
+});
+
+test('la limpieza global y la reserva conservan una clave en curso aunque su fecha sea antigua', async () => {
+    const ahora = new Date('2026-12-17T12:00:00.000Z');
+    const llamadas = [];
+    const reserva = {
+        huella: 'huella-en-curso',
+        respuesta_json: null,
+        creado_en: '2026-12-15 12:00:00.000000',
+    };
+    const connection = {
+        execute: async (sql, parametros) => {
+            llamadas.push({ sql, parametros });
+            if (sql.startsWith('DELETE')) return [{ affectedRows: 0 }];
+            if (sql.startsWith('INSERT')) return [{ affectedRows: 0 }];
+            return [[{ ...reserva }]];
+        },
+    };
+
+    assert.equal(await reservarIntento(connection, req, 'huella-en-curso', ahora), null);
+    assert.match(llamadas[0].sql, /respuesta_json IS NOT NULL/);
+    assert.match(llamadas[1].sql, /respuesta_json IS NOT NULL/);
+    assert.equal(reserva.respuesta_json, null);
+    assert.equal(reserva.huella, 'huella-en-curso');
 });
 
 test('confirmacion actualiza exactamente una reserva con respuesta original', async () => {

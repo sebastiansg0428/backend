@@ -40,10 +40,14 @@ test('consulta paginada usa lotes acotados con un dataset grande aislado', {
         }
     };
 
+    const [[dependencia]] = await pool.execute(
+        `SELECT id FROM dependencias WHERE nombre='Benchmark 01'`
+    );
+    assert.ok(dependencia);
     const inicio = performance.now();
     const resultado = await consultarPagina(
         poolInstrumentado,
-        { rol: 'administrador', dependencia_id: null },
+        { rol: 'funcionario', dependencia_id: dependencia.id },
         opcionesConsulta({ pagina: '1' })
     );
     const duracionMs = performance.now() - inicio;
@@ -54,4 +58,5 @@ test('consulta paginada usa lotes acotados con un dataset grande aislado', {
     assert.ok(consultasCandidatos <= 41);
     assert.ok(limiteMaximo <= 251);
     assert.ok(duracionMs < 30000, `La consulta tardó ${duracionMs.toFixed(0)} ms.`);
+    entorno.marcarVerificada();
 });

@@ -32,6 +32,8 @@ históricos del portal y limitar los términos públicos a la vigencia actual.
 
 - La retención es de 24 horas desde `creado_en`.
 - Una clave confirmada con más de 24 horas se trata como una operación nueva.
+- Exactamente a las 24 horas el resultado confirmado todavía se puede repetir;
+  replay y limpieza usan el mismo límite estricto.
 - La limpieza solo borra filas vencidas con `respuesta_json IS NOT NULL`.
 - Nunca se eliminan ni modifican intentos en curso (`respuesta_json IS NULL`).
 - Dentro de la ventana se conserva el replay del mismo radicado.
@@ -73,6 +75,7 @@ históricos del portal y limitar los términos públicos a la vigencia actual.
 
 - El mismo intento confirmado dentro de 24 horas devuelve el mismo radicado.
 - Un intento confirmado vencido puede reservarse nuevamente.
+- Exactamente a las 24 horas el intento confirmado conserva replay.
 - Una reserva en curso nunca es eliminada por la limpieza.
 - La creación global y la activación de una dependencia no dejan un global sin
   asignación a una dependencia que quedó activa después de la carrera.
@@ -106,6 +109,57 @@ modifica definición de columnas y conserva sus valores.
 
 # Evidencia de verificación
 
+## Verificación de cierre — 2026-12-21
+
+Ejecutada sobre el commit `06eb323` más los cambios locales del lote (límite
+exacto de 24 horas, limpieza, migraciones 037/038 e instancia MariaDB local
+exclusiva para pruebas). Las pruebas MySQL usaron una instancia MariaDB 11.8
+dedicada, ligada solo a `127.0.0.1:3307`, con carpeta de datos propia y usuario
+`ventanilla_test_runner`. No se usaron `ventanilla_unica`, XAMPP ni el servicio
+MariaDB general.
+
+- `node --check` de `idempotencia.js`, `db.js`, `server.js`,
+  `scripts/run-tests.cjs`, `scripts/probar-migraciones-portal-aislado.js` y
+  `test-support/*.cjs`: aprobado.
+- `npm test` con `NODE_ENV=development`: 345 aprobadas, 13 omitidas (requieren
+  MariaDB) y 0 fallidas. Incluye las regresiones de límite exacto de 24 horas,
+  limpieza por lote, reserva tras vencimiento y conservación de reservas en
+  curso (`test/idempotencia.test.js`), y el índice de la migración 037.
+- `npm run test:mysql`: 53 aprobadas, 0 omitidas y 0 fallidas en 12 archivos.
+- `npm run test:migraciones:portal:aislado`: rutas limpia (000–031–035) y
+  legada (000–031–032–034–037–038–035) aplicadas y verificadas; se eliminaron
+  únicamente las dos bases temporales de la ejecución.
+- Tras la ejecución no quedaron bases `ventanilla_*` ni carpetas temporales.
+- `npm run test:loopback`: aprobado.
+- `ventanilla`: pruebas React de idempotencia, radicación y portal: 61
+  aprobadas; `npm run build`: aprobado.
+- `npm run specs:check`: 0 errores y 0 advertencias.
+- `git diff --check`: aprobado.
+- Documentación conciliada (`AGENTS.md`, `README.md`, `TESTING.md` y
+  `migrations/LEEME.md`): revisada y aprobada por el responsable.
+
+**Reducción de cobertura conocida (fuera de los criterios de esta spec).** Al
+pasar `test/integridad-mysql.test.js` a un esquema creado desde migraciones, la
+prueba MySQL de la migración 024 dejó de ejecutar sobre el motor real cinco
+subpruebas: aborto antes del primer DDL por incompatibilidad, fallo DDL
+parcial, verificación de solo lectura con conservación de filas, rechazo de
+todos los casos incompatibles por el motor e inserciones concurrentes. La
+concurrencia y parte de los rechazos siguen cubiertos en la prueba MySQL actual;
+los demás casos lo están en `test/integridad-migracion.test.js` con SQL
+simulado. Por eso el total MySQL baja de 59 a 53. Restaurar esos casos sobre
+MariaDB real queda como tarea separada, aceptada por el responsable.
+
+## Evidencia histórica — 2026-12-17
+
+Corresponde a la aceptación anterior a la regresión del límite exacto de 24
+horas y de la cobertura directa de limpieza. La auditoría incremental
+`backend-run-2-delta` observó 022 antes de esas adiciones, mientras el checkout
+actual contiene 037/038. La ruta limpia omite 032–034; la ruta histórica
+requiere 038. 032/034 mantienen sus definiciones históricas incompatibles si se
+ejecutan directamente sobre el esquema limpio; la ruta soportada las omite o
+repara el esquema histórico con 038. La retención implementada es oportunista y
+acotada por lote, no un proceso programado de borrado.
+
 - `node --check` de los archivos backend y scripts modificados: aprobado.
 - `npm test` con `NODE_ENV=development`: 330 aprobadas, 13 omitidas y 0
   fallidas.
@@ -129,8 +183,15 @@ modifica definición de columnas y conserva sus valores.
 
 # Cierre y siguiente paso
 
-SEC-109/Lote 12 queda cerrado: sus cuatro remediaciones, pruebas automáticas y
-verificación manual fueron completadas. Las specs que permanecen en estado
-`implementing` en el índice corresponden a funcionalidades anteriores o
-paralelas y no forman parte de este lote. Deben priorizarse como tareas
-separadas antes de iniciar una nueva auditoría de seguridad incremental.
+SEC-109/Lote 12 queda cerrado el 2026-12-21: las regresiones del límite exacto
+de 24 horas y de la limpieza, la verificación aislada de las rutas MySQL y la
+revisión humana de la documentación conciliada fueron aprobadas.
+
+Pendientes fuera de este lote:
+
+- Restaurar sobre MariaDB real las subpruebas de incompatibilidad de la
+  migración 024 descritas en la evidencia de cierre.
+- Adaptar `scripts/medir-consulta.js`, que conserva un contrato ligado a
+  `ventanilla_unica_test`, antes de volver a autorizarlo.
+- No usar la auditoría incremental anterior como evidencia del estado actual
+  de 037/038; una auditoría nueva debe observar el código vigente.

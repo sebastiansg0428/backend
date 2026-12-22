@@ -1,7 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { crearEntornoMysql } = require('../test-support/mysql-aislado.cjs');
-const { migrarPortalExterno } = require('../migrations/032_portal_externo_ciudadano');
 const { COLUMNA, DDL, inspeccionarPinCifrado, migrarPinCifrado } = require('../migrations/033_pin_cifrado_portal');
 
 test('033 agrega el almacenamiento cifrado solo en una base temporal', {
@@ -14,7 +13,9 @@ test('033 agrega el almacenamiento cifrado solo en una base temporal', {
     assert.equal(baseActual.nombre, entorno.nombre);
     assert.doesNotMatch(DDL, /\bDROP\b/i);
 
-    await migrarPortalExterno(pool, { aplicar: true });
+    // 035 instala el contrato compatible con PIN cifrado. Retira la columna
+    // solo en la base temporal para simular el esquema histórico pendiente de 033.
+    await pool.query('ALTER TABLE portal_accesos_radicado DROP COLUMN pin_cifrado');
     assert.deepEqual(await inspeccionarPinCifrado(pool), {
         estado: 'pendiente', cambios: 1, acciones: ['agregar_pin_cifrado'],
     });
@@ -36,4 +37,5 @@ test('033 agrega el almacenamiento cifrado solo en una base temporal', {
     assert.deepEqual(columna, { COLUMN_TYPE: 'varbinary(255)', IS_NULLABLE: 'YES' });
     const [[conteo]] = await pool.query('SELECT COUNT(*) AS total FROM portal_accesos_radicado');
     assert.equal(Number(conteo.total), 0);
+    entorno.marcarVerificada();
 });

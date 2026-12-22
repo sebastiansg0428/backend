@@ -449,14 +449,26 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
                     [...valoresBase, ...claves.flat()]);
             }
         } else if (opciones.presentacion === 'agrupada') {
-            let todas;
-            [todas] = await connection.execute(
-                `SELECT ${SELECT} ${FROM} WHERE ${base} AND ${filtro} ${ORDEN}`,
-                [...valoresBase, ...valoresFiltro]
-            );
-            const grupos = agruparRadicados(todas);
-            total = grupos.length;
-            rows = grupos.slice(inicio, inicio + opciones.limite);
+            // SEC-112: paginar los radicados en SQL y cargar solo las filas de la página.
+            // El orden equivale a la primera aparición de cada radicado bajo ORDEN.
+            const [totales] = await connection.execute(
+                `SELECT COUNT(DISTINCT r.numero_radicado) AS total ${FROM} WHERE ${base} AND ${filtro}`,
+                [...valoresBase, ...valoresFiltro]);
+            total = Number(totales[0].total);
+            const [paginaRadicados] = await connection.execute(
+                `SELECT r.numero_radicado ${FROM} WHERE ${base} AND ${filtro}
+                 GROUP BY r.numero_radicado
+                 ORDER BY MAX(${FECHA}) DESC, r.numero_radicado DESC
+                 LIMIT ? OFFSET ?`,
+                [...valoresBase, ...valoresFiltro, opciones.limite, inicio]);
+            const numeros = paginaRadicados.map(fila => fila.numero_radicado);
+            if (numeros.length) {
+                const [filas] = await connection.execute(
+                    `SELECT ${SELECT} ${FROM} WHERE ${base} AND ${filtro}
+                     AND r.numero_radicado IN (${numeros.map(() => '?').join(', ')}) ${ORDEN}`,
+                    [...valoresBase, ...valoresFiltro, ...numeros]);
+                rows = agruparRadicados(filas);
+            }
         } else {
             const [totales] = await connection.execute(
                 `SELECT COUNT(*) AS total ${FROM} WHERE ${base} AND ${filtro}`,

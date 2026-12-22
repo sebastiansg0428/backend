@@ -3,7 +3,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const mysql = process.argv.includes('--mysql');
-const environment = { NODE_ENV: process.env.NODE_ENV || 'test', ...process.env };
+const VARIABLES_SISTEMA = ['PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP'];
+const VARIABLES_MYSQL = [
+    'TEST_MARIADB_HOST',
+    'TEST_MARIADB_PORT',
+    'TEST_MARIADB_USER',
+    'TEST_MARIADB_PASSWORD',
+    'TEST_MARIADB_DATADIR',
+    'VENTANILLA_TEST_TEMP_ROOT',
+];
+const environment = { NODE_ENV: process.env.NODE_ENV || 'test' };
+for (const variable of VARIABLES_SISTEMA) {
+    if (process.env[variable] !== undefined) environment[variable] = process.env[variable];
+}
+if (mysql) {
+    for (const variable of VARIABLES_MYSQL) {
+        if (process.env[variable] !== undefined) environment[variable] = process.env[variable];
+    }
+}
 
 function archivosDePrueba(directorio) {
     return fs.readdirSync(directorio, { withFileTypes: true }).flatMap(entrada => {
@@ -14,14 +31,16 @@ function archivosDePrueba(directorio) {
 }
 
 if (mysql) {
-    const esquemaPruebas = environment.TEST_SCHEMA_DB || environment.TRASLADOS_SCHEMA_DB || 'ventanilla_unica_test';
-    if (esquemaPruebas !== 'ventanilla_unica_test') {
-        console.error('Las pruebas MySQL solo pueden clonar estructura desde ventanilla_unica_test.');
+    if (!environment.TEST_MARIADB_HOST ||
+        !environment.TEST_MARIADB_PORT ||
+        environment.TEST_MARIADB_USER !== 'ventanilla_test_runner' ||
+        !environment.TEST_MARIADB_PASSWORD ||
+        !environment.TEST_MARIADB_DATADIR ||
+        !environment.VENTANILLA_TEST_TEMP_ROOT) {
+        console.error('Configura TEST_MARIADB_HOST, TEST_MARIADB_PORT, TEST_MARIADB_USER, TEST_MARIADB_PASSWORD, TEST_MARIADB_DATADIR y VENTANILLA_TEST_TEMP_ROOT para la instancia local exclusiva de pruebas.');
         process.exitCode = 1;
         process.exit();
     }
-    environment.TEST_SCHEMA_DB = esquemaPruebas;
-    environment.TRASLADOS_SCHEMA_DB = esquemaPruebas;
     for (const variable of [
         'TEST_CONSULTA_MYSQL',
         'TEST_INTEGRIDAD_MYSQL',
@@ -32,6 +51,7 @@ if (mysql) {
         'TEST_MIGRACION_032_MYSQL',
         'TEST_MIGRACION_033_MYSQL',
         'TEST_MIGRACION_034_MYSQL',
+        'TEST_MIGRACION_035_MYSQL',
         'TEST_PORTAL_PUBLICO_MYSQL',
         'TEST_CONSULTA_PRESUPUESTO_MYSQL'
     ]) {
@@ -50,6 +70,7 @@ const archivos = mysql
         'test/migracion-032-portal-externo-mysql.test.js',
         'test/migracion-033-pin-cifrado-mysql.test.js',
         'test/migracion-034-publicacion-portal-mysql.test.js',
+        'test/migracion-035-portal-esquema-mysql.test.js',
         'test/portal-externo-mysql.test.js',
         'test/consulta-presupuesto-mysql.test.js'
     ]

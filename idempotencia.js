@@ -20,7 +20,7 @@ function fechaMysqlUtc(fecha) {
 function intentoVencido(creadoEn, ahora = new Date()) {
     const creado = fechaMysqlUtcAMilisegundos(creadoEn);
     return Number.isFinite(creado) &&
-        ahora.getTime() - creado >= RETENCION_INTENTO_MS;
+        ahora.getTime() - creado > RETENCION_INTENTO_MS;
 }
 
 async function limpiarIntentosVencidos(connection, ahora = new Date()) {
@@ -67,13 +67,13 @@ async function huellaSolicitud(req) {
     return createHash('sha256').update(JSON.stringify({ campos, archivos })).digest('hex');
 }
 
-async function buscarIntento(connection, req, huella, bloquear = false) {
+async function buscarIntento(connection, req, huella, bloquear = false, ahora = new Date()) {
     const [rows] = await connection.execute(
         `SELECT huella, respuesta_json, creado_en FROM intentos_radicacion
          WHERE actor_id = ? AND clave = ?${bloquear ? ' FOR UPDATE' : ''}`,
         [req.usuario.id, req.claveRadicacion]);
     if (!rows.length) return null;
-    if (rows[0].respuesta_json !== null && intentoVencido(rows[0].creado_en)) return null;
+    if (rows[0].respuesta_json !== null && intentoVencido(rows[0].creado_en, ahora)) return null;
     if (rows[0].huella !== huella) {
         const error = new Error('La clave del intento ya corresponde a otros datos o PDFs. Resuelve el intento original antes de crear otro.');
         error.status = 409;
@@ -87,14 +87,14 @@ async function buscarIntento(connection, req, huella, bloquear = false) {
     return respuesta;
 }
 
-async function reservarIntento(connection, req, huella) {
-    await limpiarIntentosVencidos(connection);
-    await eliminarIntentoVencido(connection, req);
+async function reservarIntento(connection, req, huella, ahora = new Date()) {
+    await limpiarIntentosVencidos(connection, ahora);
+    await eliminarIntentoVencido(connection, req, ahora);
     await connection.execute(
         `INSERT INTO intentos_radicacion(actor_id, clave, huella)
          VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE clave = VALUES(clave)`,
         [req.usuario.id, req.claveRadicacion, huella]);
-    return buscarIntento(connection, req, huella, true);
+    return buscarIntento(connection, req, huella, true, ahora);
 }
 
 async function confirmarIntento(connection, req, respuesta) {

@@ -417,6 +417,10 @@ test('semaforo agrupado de global externo responde al flujo global sin alterar a
         async execute(sql) {
             if (sql.includes('COALESCE(SUM')) return [[{ total: 1, hoy: 0 }]];
             if (sql.includes('AS coincide_filtros')) return [[]];
+            if (sql.includes('COUNT(DISTINCT r.numero_radicado)')) return [[{ total: 2 }]];
+            if (sql.includes('GROUP BY r.numero_radicado')) {
+                return [[{ numero_radicado: 'RAD-GLOBAL-RESPONDIDO' }, { numero_radicado: 'RAD-INDIVIDUAL' }]];
+            }
             if (sql.includes('SELECT r.*,')) return [filas];
             throw new Error('Consulta inesperada: ' + sql);
         },
@@ -442,6 +446,54 @@ test('semaforo agrupado de global externo responde al flujo global sin alterar a
     assert.equal(individual.estado, 'Recibido');
     assert.equal(individual.fecha_limite_actual, '2099-01-01');
     assert.equal(individual.semaforo.nivel, 'a_tiempo');
+});
+
+test('SEC-112: la vista agrupada pagina en SQL y solo carga las filas de la página', async () => {
+    const consultas = [];
+    const filaGlobal = asignacion => ({
+        numero_radicado: 'RAD-AGRUPADO-B', destino_todas_dependencias: 1, tipo_comunicacion: 'Externa',
+        requiere_respuesta: 1, dependencia_responsable_id: 4, estado: 'Recibido', respuesta_disponible: 0,
+        radicado_dependencia_id: asignacion, seguimiento_dependencia_id: asignacion + 3,
+        seguimiento_dependencia_nombre: `Dependencia ficticia ${asignacion}`, seguimiento_estado: 'Recibido',
+        termino_fecha_recepcion: '2026-11-26', termino_dias: 2, termino_tipo_dias: 'calendario',
+        termino_fecha_limite_inicial: '2099-01-01', termino_fecha_limite_actual: '2099-01-01'
+    });
+    const connection = {
+        async query() { },
+        async execute(sql, valores) {
+            consultas.push({ sql, valores });
+            if (sql.includes('COALESCE(SUM')) return [[{ total: 3, hoy: 0 }]];
+            if (sql.includes('AS coincide_filtros')) return [[]];
+            if (sql.includes('COUNT(DISTINCT r.numero_radicado)')) return [[{ total: 3 }]];
+            if (sql.includes('GROUP BY r.numero_radicado')) {
+                assert.match(sql, /ORDER BY MAX\(COALESCE\(r\.fecha_hora_recepcion, r\.fecha_creacion\)\) DESC, r\.numero_radicado DESC\s+LIMIT \? OFFSET \?/);
+                return [[{ numero_radicado: 'RAD-AGRUPADO-B' }]];
+            }
+            if (sql.includes('SELECT r.*,')) {
+                assert.match(sql, /AND r\.numero_radicado IN \(\?\)/);
+                assert.equal(valores.at(-1), 'RAD-AGRUPADO-B');
+                return [[filaGlobal(1), filaGlobal(2)]];
+            }
+            throw new Error('Consulta inesperada: ' + sql);
+        },
+        async commit() { },
+        release() { }
+    };
+
+    const resultado = await consultarPagina(
+        { async getConnection() { return connection; } },
+        { rol: 'administrador', dependencia_id: null },
+        opcionesConsulta({ pagina: '2', limite: '1', presentacion: 'agrupada' })
+    );
+
+    const paginaSql = consultas.find(({ sql }) => sql.includes('GROUP BY r.numero_radicado'));
+    assert.deepEqual(paginaSql.valores.slice(-2), [1, 1]);
+    assert.equal(resultado.total, 3);
+    assert.equal(resultado.paginas, 3);
+    assert.equal(resultado.has_more, true);
+    assert.deepEqual(resultado.radicados.map(({ numero_radicado }) => numero_radicado), ['RAD-AGRUPADO-B']);
+    assert.equal(resultado.radicados[0].asignaciones.length, 2);
+    assert.equal(consultas.some(({ sql }) => sql.includes('SELECT r.*,') && !sql.includes('IN (')), false);
 });
 
 test('calcula respuesta interna pendiente solo para radicados respondidos', () => {

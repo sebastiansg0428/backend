@@ -36,12 +36,21 @@ relacionadas, no copies sus contratos en esta guía.
 ## Base de datos y migraciones
 
 - Nunca uses `ventanilla_unica` para pruebas automáticas, fixtures o experimentos.
-- El sembrado de datos ficticios en desarrollo solo puede usar el procedimiento
-  explícito y autorizado de `backend/README.md`.
+- Las pruebas MySQL rutinarias requieren autorización explícita y una instancia
+  local MariaDB separada y dedicada exclusivamente a pruebas; no uses XAMPP,
+  producción ni bases persistentes o con datos reales.
+- Crea cada esquema como base temporal `ventanilla_*` desde migraciones
+  versionadas y fixtures sintéticos. No clones estructura desde
+  `ventanilla_unica_test` ni desde otra base existente.
 - Las pruebas MySQL deben crear una base temporal `ventanilla_*`, configurar
-  `DB_NAME` y `UPLOAD_DIR` antes de cargar el pool, y confirmar `SELECT DATABASE()`.
-- No consultes ni escribas bases productivas. No inicies XAMPP ni cambies una
-  configuración real para hacer pasar una prueba.
+  `DB_NAME` y `UPLOAD_DIR` antes de cargar el pool, y confirmar `SELECT DATABASE()`
+  antes de cada DDL/DML. Controla las variables permitidas según
+  `backend/TESTING.md`; no heredes indiscriminadamente el entorno del usuario.
+- Elimina únicamente bases y carpetas creadas y registradas por la ejecución,
+  solo tras finalizar todas las comprobaciones. Si hay fallo inesperado o
+  limpieza incierta, conserva los recursos y reporta sus nombres.
+- Las pruebas de auditoría de seguridad requieren el sandbox impuesto por el
+  sistema operativo; la excepción local de pruebas rutinarias no las autoriza.
 - No modifiques una migración aplicada: crea una nueva, repetible y verificable.
 - Antes de DDL inspecciona esquema, FKs, índices, motor, colación y dependencias.
 - No uses `DROP`, `TRUNCATE`, limpieza masiva o reparación de datos reales sin

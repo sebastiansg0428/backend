@@ -8,16 +8,48 @@ Ventanilla Única desde PowerShell.
 - Node.js 22.22.2 o una versión compatible con las herramientas actuales.
 - Dependencias instaladas con `npm install`.
 - MariaDB únicamente para las pruebas que la requieren.
-- Una base de datos aislada para las pruebas MySQL.
+- Una instancia MariaDB local, separada y dedicada exclusivamente a pruebas.
 
-No uses una base productiva ni una base con datos reales para ejecutar pruebas.
-Las pruebas MySQL crean datos ficticios y deben ejecutarse contra una base
-aislada configurada para pruebas.
+Las pruebas de base de datos requieren autorización explícita del responsable.
+No uses producción, XAMPP, `ventanilla_unica`, `ventanilla_unica_test` ni otra
+base existente o con datos reales. No copies estructura desde una base viva.
+El runner crea bases nuevas `ventanilla_*`, instala el esquema desde migraciones
+versionadas y genera únicamente fixtures sintéticos.
 
-Cada suite que cree una base temporal debe asignar `DB_NAME` y `UPLOAD_DIR`
-antes de cargar `db.js` o `server.js`, comprobar con `SELECT DATABASE()` que el
-pool apunta a la base temporal y eliminar esa base y sus archivos al finalizar.
-No se permite reutilizar el pool de `ventanilla_unica` para escribir fixtures.
+## Preparar MariaDB local exclusiva para pruebas
+
+Usa una instancia separada de cualquier XAMPP o servicio de desarrollo, ligada
+solo a loopback (`127.0.0.1` o `::1`) y con un directorio de datos dedicado que
+no contenga bases reales. El runner exige un usuario local dedicado
+`ventanilla_test_runner`, contraseña no vacía, puerto y ruta de datos esperados.
+No inicies ni reconfigures XAMPP para satisfacer una prueba.
+
+En PowerShell configura explícitamente estos valores para la terminal de pruebas;
+no guardes contraseñas en archivos versionados:
+
+```powershell
+$env:TEST_MARIADB_HOST = '127.0.0.1'
+$env:TEST_MARIADB_PORT = '3307'
+$env:TEST_MARIADB_USER = 'ventanilla_test_runner'
+$env:TEST_MARIADB_PASSWORD = '<contraseña local de pruebas>'
+$env:TEST_MARIADB_DATADIR = 'C:\MariaDB\ventanilla-test\data'
+$env:VENTANILLA_TEST_TEMP_ROOT = 'C:\Users\sebas\AppData\Local\Temp\opencode\ventanilla-tests'
+```
+
+El helper confirma que la conexión administrativa no tenga una base
+seleccionada y que puerto y `@@datadir` coincidan con la instancia declarada.
+Crea un esquema aleatorio `ventanilla_<suite>_<12hex>`, comprueba que no exista,
+instala migraciones y verifica `SELECT DATABASE()` en las conexiones antes de
+DDL/DML. `DB_NAME`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` y `UPLOAD_DIR`
+se asignan al proceso de prueba antes de cargar el pool; el runner transmite
+solo variables permitidas y no hereda otras variables de conexión.
+
+Uploads y archivos temporales se guardan en una carpeta exclusiva creada bajo
+`VENTANILLA_TEST_TEMP_ROOT`, fuera del repositorio. El helper registra los
+recursos que crea y solo los elimina tras completar y marcar satisfactoriamente
+la prueba. Ante error, interrupción, fallo del servidor o limpieza incierta,
+conserva y reporta las bases/carpetas para inspección; no las borres por
+comodines ni asumas que una ejecución interrumpida terminó su limpieza.
 
 ## Comprobación inicial
 
@@ -84,16 +116,20 @@ Una ejecución con `Fallidas: 0` es correcta aunque existan pruebas omitidas.
 npm run test:mysql
 ```
 
-Este comando activa y ejecuta las cinco suites que requieren MariaDB aislada:
+Este comando activa y ejecuta las suites que requieren MariaDB aislada:
 
 - `TEST_CONSULTA_MYSQL`;
 - `TEST_INTEGRIDAD_MYSQL`;
 - `TEST_LOGIN_MYSQL`;
 - `TEST_RECEPCION_RENDIMIENTO_MYSQL`;
-- `TEST_TRASLADOS_MYSQL`.
+- `TEST_TRASLADOS_MYSQL`;
+- Migraciones 029 y 032–035 del portal.
 
 El comando ejecuta cada archivo de forma secuencial y muestra un resumen
-independiente. No actives estas variables contra producción.
+independiente. Antes, comprueba los cinco valores `TEST_MARIADB_*` y
+`VENTANILLA_TEST_TEMP_ROOT` anteriores. Las bases se crean desde migraciones
+versionadas, nunca desde `ventanilla_unica_test`. No configures estos valores
+para producción, XAMPP ni otra instancia con datos reales.
 
 Para ejecutar una suite MySQL individual:
 
@@ -107,6 +143,14 @@ limpiarla manualmente:
 
 ```powershell
 Remove-Item Env:TEST_TRASLADOS_MYSQL -ErrorAction SilentlyContinue
+```
+
+Al terminar el grupo, limpia también las variables de conexión:
+
+```powershell
+Remove-Item Env:TEST_MARIADB_HOST, Env:TEST_MARIADB_PORT, Env:TEST_MARIADB_USER,
+  Env:TEST_MARIADB_PASSWORD, Env:TEST_MARIADB_DATADIR, Env:VENTANILLA_TEST_TEMP_ROOT `
+  -ErrorAction SilentlyContinue
 ```
 
 ### 4. Verificar sintaxis
@@ -174,9 +218,10 @@ Mensajes como `ECONNREFUSED 3306`, `ER_ACCESS_DENIED_ERROR` o errores de
 conexión a MariaDB son de infraestructura cuando la base de pruebas no está
 disponible.
 
-Verifica que las variables de conexión apunten a una base aislada y que el
-servicio MariaDB esté disponible. No inicies XAMPP ni cambies una base real si
-no forma parte de tu entorno de pruebas autorizado.
+Verifica que las variables apunten a la instancia MariaDB exclusiva de pruebas.
+No cambies a `ventanilla_unica_test`, XAMPP ni otra base existente como
+alternativa. Si la conexión no coincide con el puerto/directorio de datos
+esperado, la ejecución debe detenerse sin crear esquemas.
 
 ### Fallo funcional
 

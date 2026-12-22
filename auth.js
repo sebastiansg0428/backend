@@ -33,6 +33,11 @@ async function hashPassword(password) {
     return bcrypt.hash(password, COSTO_BCRYPT);
 }
 
+// scrypt y bcrypt de costo menor se actualizan tras un login correcto.
+function necesitaRehash(guardado) {
+    return guardado.startsWith('scrypt:') || bcrypt.getRounds(guardado) < COSTO_BCRYPT;
+}
+
 async function verificarPassword(password, guardado) {
     if (typeof password !== 'string' || typeof guardado !== 'string') return false;
     if (/^\$2[ab]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(guardado)) {
@@ -359,7 +364,7 @@ router.post('/auth/login', async (req, res, next) => {
             return errorHTTP(res, 403, 'La dependencia del usuario esta inactiva.');
         }
         let hashVigente = usuario.password;
-        if (usuario.password.startsWith('scrypt:') &&
+        if (necesitaRehash(usuario.password) &&
             Buffer.byteLength(password, 'utf8') <= 72 && !password.includes('\0')) {
             const nuevoHash = await bcrypt.hash(password, COSTO_BCRYPT);
             const [actualizacion] = await pool.execute(

@@ -1197,9 +1197,10 @@ se rechaza el caracter nulo. El primer administrador usa la misma politica. La
 edicion no cambia `activo`: utiliza la ruta de estado para activar o inactivar.
 La creacion siempre produce una cuenta activa.
 
-Los hashes scrypt existentes siguen permitiendo el login con la clave original.
+Los hashes scrypt y los bcrypt de costo menor que 12 siguen permitiendo el login
+con la clave original.
 Tras un login correcto de una cuenta activa con configuracion valida, se
-actualizan a bcrypt sin cambiar la clave; la complejidad solo se exige al crear
+actualizan a bcrypt de costo 12 sin cambiar la clave; la complejidad solo se exige al crear
 o cambiar contrasenas, no retroactivamente. La actualizacion comprueba que el
 hash no haya cambiado mientras se verificaba la clave; si cambio, responde 409
 sin crear sesion. Las claves antiguas de mas de 72 bytes o con caracter nulo
@@ -1439,7 +1440,8 @@ Login reserva atomicamente un intento en MySQL por cuenta (10) y por IP (100),
 en ventanas de 15 minutos desde el primer intento de cada contador. Cuenta
 tambien los intentos exitosos; ningun login reinicia los contadores. La cuenta
 se normaliza en minusculas, sin espacios exteriores ni diferencias de acentos,
-incluyendo emails inexistentes, para limitar ataques desde distintas IPs.
+incluyendo emails inexistentes, para limitar ataques desde distintas IPs. Si la
+cuenta existe, el contador usa su correo guardado.
 La IP usa `req.ip`, sin aceptar directamente `X-Forwarded-For`; IPv4 y su
 representacion IPv6 mapeada comparten contador. Detras de un proxy, configura
 `trust proxy` solo para proxies de confianza de tu despliegue: no lo habilites

@@ -17,6 +17,7 @@ const {
     opcionesConsulta, consultarPagina, validarAlcanceDependencia
 } = require('./consulta-radicados');
 const { presentarRadicado } = require('./presentacion-radicado');
+const { revalidarCatalogoRadicacion } = require('./catalogo-radicacion');
 const { validarClave, huellaSolicitud, buscarIntento, reservarIntento, confirmarIntento } = require('./idempotencia');
 const { router: trasladosRouter, cancelarTrasladoPendiente } = require('./traslados');
 const { crearRouterEntregas } = require('./entregas-respuesta');
@@ -416,6 +417,9 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
             }
             // Serializar antes de validar catalogos: un replay no depende de su vigencia actual.
             conexionIntento = await pool.getConnection();
+            // READ COMMITTED: los bloqueos posteriores leen el catálogo vigente en
+            // vez de fallar porque cambió desde la primera lectura.
+            await conexionIntento.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             await conexionIntento.beginTransaction();
             const concurrente = await reservarIntento(conexionIntento, req, huella);
             if (concurrente) {
@@ -637,7 +641,10 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
         let respuestaConfirmada;
         let portalAcceso = { disponible: false, pin: null };
         try {
-            if (!intentoReservado) await connection.beginTransaction();
+            if (!intentoReservado) {
+                await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+                await connection.beginTransaction();
+            }
             if (destinoTodasDependencias) {
                 await bloquearCatalogoDependencias(connection);
                 if (exigeRespuesta) {
@@ -652,6 +659,27 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
                         return responderError(res, 422, 'La dependencia responsable debe estar activa en el catálogo.');
                     }
                 }
+            }
+            const catalogo = await revalidarCatalogoRadicacion(connection, {
+                dependenciaIds: [dependencia.id, dependenciaRemitente?.id].filter(Boolean),
+                tipoTramiteId: termino.id
+            });
+            let motivoCatalogo = null;
+            if (dependencia.id) {
+                dependencia = catalogo.dependencias.get(Number(dependencia.id));
+                if (!dependencia) motivoCatalogo = 'Selecciona una dependencia activa del catalogo.';
+            }
+            if (!motivoCatalogo && dependenciaRemitente) {
+                dependenciaRemitente = catalogo.dependencias.get(Number(dependenciaRemitente.id));
+                if (!dependenciaRemitente) motivoCatalogo = 'Selecciona una dependencia remitente activa del catálogo.';
+            }
+            if (!motivoCatalogo && !catalogo.tramiteActivo) {
+                motivoCatalogo = 'El tipo de trámite ya no está activo. Selecciona otro.';
+            }
+            if (motivoCatalogo) {
+                await connection.rollback();
+                archivos.forEach(eliminarArchivoSubido);
+                return responderError(res, 422, motivoCatalogo);
             }
             // La carga multipart puede tardar: revalida la cuenta dentro de la
             // transaccion para que una revocacion durante la carga no confirme

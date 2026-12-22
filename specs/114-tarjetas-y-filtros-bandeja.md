@@ -75,5 +75,5 @@ frontend. No requiere migración.
   fijos al filtrar, tipo con solo Todos, Interna y Externa, y tarjeta «Vencidos»
   activa al llegar desde el dashboard. Funcionario de SEDAM, no responsable: el
   global sin respuesta aparece en «Por vencer» y el ya respondido en ninguna.
-- Pantalla pequeña (440 px): capturas revisadas solo con el funcionario; las
-  tarjetas se acomodan en dos columnas sin cortarse.
+- Pantalla pequeña (440 px): aprobada con funcionario (dos columnas) y con
+  administrador (una columna), sin tarjetas cortadas.

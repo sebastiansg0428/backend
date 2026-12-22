@@ -155,7 +155,8 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     const autenticado = await accesoHttp.json();
     assert.equal(autenticado.expires_in, 900);
     assert.equal(autenticado.estado.respuesta_disponible, false);
-    assert.equal(autenticado.estado.respuesta_pendiente_publicacion, true);
+    assert.equal(Object.hasOwn(autenticado.estado, 'respuesta_pendiente_publicacion'), false);
+    assert.equal(autenticado.estado.estado, 'Recibido');
     assert.equal(autenticado.estado.documentos_disponibles, 0);
     assert.deepEqual(autenticado.estado.hitos.map(hito => hito.titulo), [
         'Radicado recibido', 'En trámite', 'Respuesta emitida', 'Entregado'
@@ -386,6 +387,110 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         body: JSON.stringify({ actor_tipo: 'ciudadano', confirmado: true })
     });
     assert.equal(claveEnOtroRadicado.status, 409);
+
+    // SEC-115: entrega en persona, publicación posterior y copia por el portal.
+    const numeroCopia = 'RAD-20261203-9015';
+    await pool.execute(`INSERT INTO radicados(numero_radicado,tipo_documento,tipo_comunicacion,
+        tiempo_de_respuesta,remitente_nombre,remitente_documento,remitente_telefono,
+        dependencia_destino,asunto_documento,usuario_recibe,estado,fecha_hora_recepcion,
+        destino_todas_dependencias,requiere_respuesta)
+        VALUES (?,'Solicitud','Externa','15 dias habiles','Persona externa','12348','0000000000',
+        'Dependencia de prueba','Asunto copia','Ventanilla de prueba','Respondido',
+        '2026-12-03 12:00:00',0,1)`, [numeroCopia]);
+    const [respuestaCopia] = await pool.execute(
+        `INSERT INTO respuestas_radicado(numero_radicado,contenido,usuario_id,fecha_envio)
+         VALUES (?, 'Respuesta para copia', ?, '2026-12-03 12:01:00')`, [numeroCopia, actor.insertId]);
+    await fs.writeFile(path.join(entorno.uploads, 'respuestas/portal-copia.pdf'), contenido);
+    const [documentoCopia] = await pool.execute(
+        `INSERT INTO documentos_respuesta(respuesta_id,nombre_archivo,ruta_archivo,tipo_mime,tamano_bytes)
+         VALUES (?,'respuesta-copia.pdf','respuestas/portal-copia.pdf','application/pdf',?)`,
+        [respuestaCopia.insertId, contenido.length]);
+    await pool.execute(
+        `INSERT INTO historial_radicado(numero_radicado,campo_modificado,valor_anterior,valor_nuevo,
+            usuario,motivo,event_type)
+         VALUES (?,'respuesta_enviada','En trámite','Respondido','1','Prueba','respuesta_enviada')`, [numeroCopia]);
+    const accesoCopia = await crearAccesoPortal(pool, numeroCopia, new Date('2026-12-03T17:00:00.000Z'));
+    const entradaCopia = await (await fetch(`${base}/api/public/portal/acceso`, {
+        method: 'POST', headers, body: JSON.stringify({ numero_radicado: numeroCopia, pin: accesoCopia.pin })
+    })).json();
+    assert.equal(entradaCopia.estado.estado, 'En trámite');
+    const headersCopia = { Origin: headers.Origin, Authorization: `Bearer ${entradaCopia.token}` };
+    const verCopia = async () => (await (await fetch(`${base}/api/public/portal/estado`, { headers: headersCopia })).json()).estado;
+    const bajarCopia = () => fetch(`${base}/api/public/portal/respuesta/${documentoCopia.insertId}`, { headers: headersCopia });
+
+    await pool.execute(`INSERT INTO registros_entrega_respuesta
+        (respuesta_id,canal,resultado,destinatario,destino,fecha_actuacion_utc,observaciones,
+         actor_id,actor_nombre,clave,huella,creado_en_utc)
+        VALUES (?,'presencial','entrega_acreditada','Persona externa','Oficina de prueba',
+        '2026-12-03 12:02:00','Entrega presencial de prueba',?,?,?,REPEAT('c',64),UTC_TIMESTAMP(6))`,
+    [respuestaCopia.insertId, actor.insertId, 'Actor portal', randomUUID()]);
+    await pool.execute("UPDATE radicados SET estado='Entregado' WHERE numero_radicado=?", [numeroCopia]);
+    const entregadoSinPublicar = await verCopia();
+    assert.equal(entregadoSinPublicar.estado, 'Entregado');
+    assert.equal(entregadoSinPublicar.respuesta_disponible, false);
+    assert.deepEqual(entregadoSinPublicar.hitos.map(hito => hito.estado), Array(4).fill('completado'));
+    assert.equal(entregadoSinPublicar.hitos[2].fecha, null);
+    assert.equal((await bajarCopia()).status, 404);
+
+    const publicarCopia = await fetch(`${base}/api/radicados/${numeroCopia}/respuesta/publicacion`, {
+        method: 'POST',
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respuesta_id: respuestaCopia.insertId, accion: 'publicar' })
+    });
+    assert.equal(publicarCopia.status, 200);
+    for (let i = 0; i < 2; i++) {
+        const copia = await bajarCopia();
+        assert.equal(copia.status, 200);
+        assert.equal(Buffer.compare(Buffer.from(await copia.arrayBuffer()), contenido), 0);
+    }
+    const acuseCopia = await fetch(`${base}/api/public/portal/acuse`, {
+        method: 'POST',
+        headers: { ...headersCopia, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+        body: JSON.stringify({ actor_tipo: 'ciudadano', confirmado: true })
+    });
+    assert.equal(acuseCopia.status, 409);
+    assert.equal((await verCopia()).estado, 'Entregado');
+    const [[entregasCopia]] = await pool.execute(
+        `SELECT (SELECT COUNT(*) FROM entregas_web_ciudadano WHERE respuesta_id=?) AS web,
+                (SELECT COUNT(*) FROM registros_entrega_respuesta WHERE respuesta_id=?) AS fisicas`,
+        [respuestaCopia.insertId, respuestaCopia.insertId]);
+    assert.equal(Number(entregasCopia.web), 0);
+    assert.equal(Number(entregasCopia.fisicas), 1);
+
+    // SEC-115: el catálogo se revalida y queda bloqueado hasta confirmar.
+    const { revalidarCatalogoRadicacion } = require('../catalogo-radicacion');
+    const [[tramite]] = await pool.execute('SELECT id FROM tipos_tramite WHERE activo=TRUE ORDER BY id LIMIT 1');
+    assert.ok(tramite, 'El esquema de prueba debe incluir un trámite activo.');
+    const solicitud = {
+        dependenciaIds: [dependenciaAjena.insertId, dependenciaFuncionario.insertId], tipoTramiteId: tramite.id
+    };
+    const radicando = await pool.getConnection();
+    const desactivando = await pool.getConnection();
+    try {
+        await desactivando.query('SET SESSION innodb_lock_wait_timeout=1');
+        await radicando.beginTransaction();
+        const activo = await revalidarCatalogoRadicacion(radicando, solicitud);
+        assert.equal(activo.dependencias.size, 2);
+        assert.equal(activo.tramiteActivo, true);
+        await assert.rejects(desactivando.execute(
+            'UPDATE dependencias SET activo=0 WHERE id=?', [dependenciaAjena.insertId]), { code: 'ER_LOCK_WAIT_TIMEOUT' });
+        await assert.rejects(desactivando.execute(
+            'UPDATE tipos_tramite SET activo=0 WHERE id=?', [tramite.id]), { code: 'ER_LOCK_WAIT_TIMEOUT' });
+        await radicando.rollback();
+        await desactivando.execute('UPDATE dependencias SET activo=0 WHERE id=?', [dependenciaAjena.insertId]);
+        await desactivando.execute('UPDATE tipos_tramite SET activo=0 WHERE id=?', [tramite.id]);
+        await radicando.beginTransaction();
+        const inactivo = await revalidarCatalogoRadicacion(radicando, solicitud);
+        assert.deepEqual([...inactivo.dependencias.keys()], [dependenciaFuncionario.insertId]);
+        assert.equal(inactivo.tramiteActivo, false);
+        await radicando.rollback();
+        await desactivando.execute('UPDATE dependencias SET activo=1 WHERE id=?', [dependenciaAjena.insertId]);
+        await desactivando.execute('UPDATE tipos_tramite SET activo=1 WHERE id=?', [tramite.id]);
+        await desactivando.query('SET SESSION innodb_lock_wait_timeout=DEFAULT');
+    } finally {
+        radicando.release();
+        desactivando.release();
+    }
 
     const numeroConcurrencia = 'RAD-20261203-9003';
     await pool.execute(`INSERT INTO radicados(numero_radicado,tipo_documento,tipo_comunicacion,

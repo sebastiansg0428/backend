@@ -54,6 +54,7 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
     let commits = 0;
     let rollbacks = 0;
     let cuentaRevocada = false;
+    let catalogoInactivo = null;
     const escrituras = [];
     const termino = {
         id: 1, nombre: 'Consulta', termino_legal_id: 1,
@@ -71,6 +72,7 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
     t.mock.method(pool, 'getConnection', async () => {
         conexiones++;
         return {
+            async query() {},
             async beginTransaction() {},
             async commit() { commits++; },
             async rollback() { rollbacks++; },
@@ -83,6 +85,8 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
                         activo: cuentaRevocada ? 0 : 1, dependencia_nombre: null
                     }]];
                 }
+                if (sql.includes('FROM tipos_tramite')) return [catalogoInactivo === 'tramite' ? [] : [{ id: 1 }]];
+                if (sql.includes('FROM dependencias') && catalogoInactivo === 'dependencia') return [[]];
                 if (sql.includes('FROM dependencias')) {
                     return [[{ id: 2, nombre: 'Planeacion' }]];
                 }
@@ -171,6 +175,27 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
         assert.equal(respuesta.status, 400);
         assert.equal((await respuesta.json()).message, 'La clase de comunicación debe ser Interna o Externa.');
         assert.equal(conexiones, conexionesAntes);
+    }
+    for (const [inactivo, clase, mensaje] of [
+        ['dependencia', 'Externa', /dependencia activa/],
+        ['dependencia', 'Interna', /dependencia/],
+        ['tramite', 'Externa', /tipo de trámite/],
+    ]) {
+        await t.test(`SEC-115: revierte si se desactiva ${inactivo} durante la radicación ${clase}`, async () => {
+            const anteriores = new Set(archivosPropios);
+            const antes = { commits, rollbacks, escrituras: escrituras.length };
+            catalogoInactivo = inactivo;
+            try {
+                const respuesta = await subir('/api/radicados', [pdfClasico], 'archivos', clase);
+                assert.equal(respuesta.status, 422);
+                assert.match((await respuesta.json()).message, mensaje);
+            } finally { catalogoInactivo = null; }
+            assert.deepEqual({ commits, rollbacks, escrituras: escrituras.length },
+                { ...antes, rollbacks: antes.rollbacks + 1 });
+            for (const archivo of [...archivosPropios].filter(ruta => !anteriores.has(ruta))) {
+                await assert.rejects(fs.access(archivo), { code: 'ENOENT' });
+            }
+        });
     }
     await t.test('/api/radicados: rechaza asunto mayor a 5000 caracteres y limpia la carga', async () => {
         const conexionesAntes = conexiones;

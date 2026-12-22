@@ -24,12 +24,24 @@ function clavesLogin(email, ip) {
     ];
 }
 
+// MySQL puede considerar iguales correos escritos distinto (por ejemplo, ß y
+// ss). Si la cuenta existe, el contador usa siempre su correo guardado.
+async function correoDeCuenta(connection, email) {
+    if (!email.includes('@')) return email;
+    const [filas] = await connection.execute(
+        'SELECT email FROM usuarios WHERE email = ? LIMIT 1', [email.trim().toLowerCase()]);
+    return typeof filas[0]?.email === 'string' ? filas[0].email : email;
+}
+
 async function reservarIntento(email, ip) {
-    const claves = clavesLogin(email, ip);
+    let claves = clavesLogin(email, ip);
     let connection;
     let reversionIntentada = false;
     try {
         connection = await pool.getConnection();
+        // Fuera de la transacción: una lectura previa dentro de ella haría que
+        // MariaDB rechazara contadores cambiados por intentos simultáneos.
+        claves = clavesLogin(await correoDeCuenta(connection, email), ip);
         await connection.beginTransaction();
         // Todas las instancias bloquean cuenta e IP en el mismo orden.
         for (const { ambito, clave } of claves) {

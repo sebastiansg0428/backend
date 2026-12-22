@@ -159,5 +159,65 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
                 medianaAntes: mediana(antes), medianaDespues: mediana(despues),
                 reduccion: 1 - mediana(despues) / mediana(antes), muestras: 20 }, null, 2));
     });
+    await t.test('SEC-115: radicar responde 422 si el catálogo se desactiva durante la transacción', async st => {
+        const { randomUUID } = require('node:crypto');
+        const { PDFDocument } = require('pdf-lib');
+        const documento = await PDFDocument.create();
+        documento.addPage();
+        const pdf = await documento.save({ useObjectStreams: false });
+        const [[tramite]] = await pool.execute(
+            `SELECT t.id FROM tipos_tramite t JOIN terminos_legales l ON l.tipo_tramite_id=t.id
+             WHERE t.activo=TRUE AND l.vigente_desde<=CURRENT_DATE
+               AND (l.vigente_hasta IS NULL OR l.vigente_hasta>=CURRENT_DATE) ORDER BY t.id LIMIT 1`);
+        assert.ok(tramite, 'El esquema de prueba debe incluir un trámite con término vigente.');
+        const radicar = () => {
+            const form = new FormData();
+            for (const [campo, valor] of Object.entries({
+                tipo_comunicacion: 'Interna', dependencia_remitente_id: origen.insertId,
+                dependencia_destino_id: destino.insertId, tipo_tramite_id: tramite.id,
+                asunto_documento: 'Asunto ficticio', remitente_nombre: 'Persona ficticia',
+                remitente_documento: '00000'
+            })) form.append(campo, String(valor));
+            form.append('archivos', new Blob([pdf], { type: 'application/pdf' }), 'ficticio.pdf');
+            return fetch(`${url}/api/radicados`, {
+                method: 'POST', body: form, signal: AbortSignal.timeout(30000),
+                headers: { Authorization: `Bearer ${tokens[0]}`, 'Idempotency-Key': randomUUID() }
+            });
+        };
+        const contar = async () => Number((await pool.query('SELECT COUNT(*) AS n FROM radicados'))[0][0].n);
+        const previos = await contar();
+        const obtener = pool.getConnection.bind(pool);
+        let desactivar = null;
+        st.mock.method(pool, 'getConnection', async () => {
+            const conexion = await obtener();
+            const ejecutar = conexion.execute.bind(conexion);
+            conexion.execute = async (sql, valores) => {
+                if (desactivar && sql.includes('LOCK IN SHARE MODE')) {
+                    const [tabla, id] = desactivar;
+                    desactivar = null;
+                    await pool.execute(`UPDATE ${tabla} SET activo=0 WHERE id=?`, [id]);
+                }
+                return ejecutar(sql, valores);
+            };
+            return conexion;
+        });
+        for (const [tabla, id] of [
+            ['dependencias', destino.insertId], ['dependencias', origen.insertId], ['tipos_tramite', tramite.id]
+        ]) {
+            desactivar = [tabla, id];
+            const respuesta = await radicar();
+            await pool.execute(`UPDATE ${tabla} SET activo=1 WHERE id=?`, [id]);
+            assert.equal(respuesta.status, 422, await respuesta.text());
+            assert.equal(desactivar, null);
+        }
+        assert.equal(await contar(), previos);
+        const simultaneas = await Promise.all(Array.from({ length: 5 }, radicar));
+        for (const respuesta of simultaneas) {
+            assert.equal(respuesta.status, 200, await respuesta.clone().text());
+        }
+        const numeros = await Promise.all(simultaneas.map(async r => (await r.json()).radicado));
+        assert.equal(new Set(numeros).size, 5);
+        assert.equal(await contar(), previos + 5);
+    });
     entorno.marcarVerificada();
 });

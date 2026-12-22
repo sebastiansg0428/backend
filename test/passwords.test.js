@@ -80,6 +80,15 @@ test('login migra scrypt a bcrypt, conserva claves antiguas largas y evita carre
     assert.equal(await verificarPassword(password, guardado), true);
     assert.equal((await login(password)).status, 200);
     assert.equal(actualizaciones, 1);
+    guardado = await bcrypt.hash(password, 4);
+    assert.equal((await login('incorrecta')).status, 401);
+    assert.equal(actualizaciones, 1);
+    assert.equal((await login(password)).status, 200);
+    assert.match(guardado, /^\$2b\$12\$/);
+    assert.equal(actualizaciones, 2);
+    assert.equal((await login(password)).status, 200);
+    assert.equal(actualizaciones, 2);
+    actualizaciones = 1;
     password = 'a'.repeat(80);
     guardado = await hashAnterior(password);
     assert.equal((await login(password)).status, 200);

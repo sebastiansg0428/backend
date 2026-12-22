@@ -83,6 +83,7 @@ test('rutas activas preservan limpieza y conexiones ante fallos transaccionales'
                     eventos.push('conexion');
                     if (escenario === 'conexion') throw errorOriginal;
                     return {
+                        async query(sql) { assert.match(sql, /ISOLATION LEVEL READ COMMITTED/); },
                         async beginTransaction() {
                             eventos.push('inicio');
                             if (escenario === 'inicio') throw errorOriginal;
@@ -103,6 +104,7 @@ test('rutas activas preservan limpieza y conexiones ante fallos transaccionales'
                                 sql.includes('SELECT id FROM terminos_legales') ||
                                 sql.includes('FROM solicitudes_traslado')) return [[]];
                             if (sql.includes('SELECT id FROM tipos_tramite')) return [[{ id: 1 }]];
+                            if (sql.includes('FROM dependencias') && sql.includes('LOCK IN SHARE MODE')) return [[{ id: 2, nombre: 'Oficina' }]];
                             if (sql.includes('SELECT r.estado') || sql.includes('SELECT estado,')) {
                                 return [[{ estado: 'Recibido', requiere_respuesta: 1, destino_todas_dependencias: 0 }]];
                             }

@@ -48,5 +48,15 @@ test('MySQL comparte limites entre IPs y procesos, serializa concurrencia y cons
     const [rows] = await pool.execute('SELECT cantidad FROM limites_login WHERE ambito = ? AND clave = ?',
         [cuentaClave.ambito, cuentaClave.clave]);
     assert.equal(rows[0].cantidad, 1);
+    // SEC-115: correos equivalentes para MySQL comparten el contador de la cuenta.
+    const guardado = `strasse-${prefijo}@example.test`;
+    await pool.execute(
+        `INSERT INTO usuarios(nombre,email,password,rol,dependencia_id,activo)
+         VALUES ('Cuenta equivalente',?,'no-utilizable','ventanilla',NULL,1)`, [guardado]);
+    await reservar(guardado, `${red}:201`);
+    await reservar(`straße-${prefijo}@example.test`, `${red}:202`);
+    const [equivalentes] = await pool.execute('SELECT cantidad FROM limites_login WHERE ambito = ? AND clave = ?',
+        [cuentaClave.ambito, clavesLogin(guardado, `${red}:1`)[0].clave]);
+    assert.equal(equivalentes[0].cantidad, 2);
     entorno.marcarVerificada();
 });

@@ -1,4 +1,5 @@
 const express = require('express');
+const { obtenerEstadoEditable } = require('./estados');
 const bcrypt = require('bcrypt');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -199,14 +200,15 @@ function presentarEstadoPublico(datos) {
         {
             codigo: 'en_tramite',
             titulo: 'En trámite',
-            estado: respuestaEmitida ? 'completado' : 'actual',
+            estado: respuestaEmitida || entregado ? 'completado' : 'actual',
             fecha: datos.fecha_hora_recepcion,
         },
         ...(requiereRespuesta ? [{
             codigo: 'respuesta_emitida',
             titulo: 'Respuesta emitida',
-            estado: respuestaEmitida ? 'completado' : 'pendiente',
-            fecha: datos.fecha_envio || null,
+            // Entregado implica respondido; la fecha se muestra solo al publicar.
+            estado: respuestaEmitida || entregado ? 'completado' : 'pendiente',
+            fecha: respuestaEmitida ? datos.fecha_envio || null : null,
         }, {
             codigo: 'entregado',
             titulo: 'Entregado',
@@ -214,14 +216,17 @@ function presentarEstadoPublico(datos) {
             fecha: entregado ? (datos.fecha_entrega || datos.fecha_envio || null) : null,
         }] : []),
     ];
+    // Una respuesta sin publicar no se revela: se conserva el estado que el
+    // ciudadano ya veía antes de que la dependencia respondiera.
+    const respondidoSinPublicar = requiereRespuesta && !respuestaEmitida &&
+        String(datos.estado) === 'Respondido';
     return {
         numero_radicado: datos.numero_radicado,
-        estado: entregado ? 'Entregado' : String(datos.estado),
+        estado: respondidoSinPublicar
+            ? obtenerEstadoEditable(datos.estado_previo) || 'Recibido'
+            : String(datos.estado),
         requiere_respuesta: requiereRespuesta,
         respuesta_disponible: requiereRespuesta && respuestaEmitida,
-        respuesta_pendiente_publicacion: requiereRespuesta
-            ? Boolean(datos.respuesta_pendiente_publicacion)
-            : false,
         documentos_disponibles: requiereRespuesta && respuestaEmitida
             ? Number(datos.documentos_disponibles || 0) : 0,
         documentos: requiereRespuesta && respuestaEmitida
@@ -303,12 +308,14 @@ async function obtenerRespuestaExternaBloqueada(connection, numeroRadicado, vers
         );
         respuesta = individuales[0];
     }
-    if (!respuesta) throw fallo(409, 'El radicado todavía no tiene una respuesta institucional disponible.');
+    // El mismo mensaje en ambos casos: no revela una respuesta sin publicar.
+    const noDisponible = 'El radicado todavía no tiene una respuesta institucional disponible.';
+    if (!respuesta) throw fallo(409, noDisponible);
     const [publicaciones] = await connection.execute(
         `SELECT accion FROM publicaciones_portal_respuesta
          WHERE respuesta_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE`, [respuesta.id]);
     if (publicaciones[0]?.accion !== 'publicada') {
-        throw fallo(409, 'La respuesta todavía no está publicada oficialmente en el portal.');
+        throw fallo(409, noDisponible);
     }
     return { numero, radicado, respuesta };
 }
@@ -398,7 +405,9 @@ async function consultarEstado(pool, numeroRadicado) {
                  r.dependencia_destino,r.requiere_respuesta,
                 CASE WHEN ultima_publicacion.accion='publicada' THEN rr.id ELSE NULL END AS respuesta_id,
                 CASE WHEN ultima_publicacion.accion='publicada' THEN rr.fecha_envio ELSE NULL END AS fecha_envio,
-                (rr.id IS NOT NULL AND COALESCE(ultima_publicacion.accion,'')<>'publicada') AS respuesta_pendiente_publicacion,
+                (SELECT h.valor_anterior FROM historial_radicado h
+                 WHERE h.numero_radicado=r.numero_radicado AND h.event_type='respuesta_enviada'
+                 ORDER BY h.id DESC LIMIT 1) AS estado_previo,
                 (SELECT COUNT(*) FROM documentos_respuesta dr WHERE dr.respuesta_id=rr.id) AS documentos_disponibles,
                 (SELECT MAX(er.fecha_actuacion_utc)
                  FROM registros_entrega_respuesta er
@@ -445,7 +454,6 @@ async function consultarEstado(pool, numeroRadicado) {
         : [];
     fila.fecha_entrega = fila.fecha_entrega_fisica || fila.fecha_entrega_web || null;
     fila.documentos = documentos;
-    fila.respuesta_pendiente_publicacion = Boolean(fila.respuesta_pendiente_publicacion);
     return presentarEstadoPublico(fila);
 }
 
@@ -515,6 +523,7 @@ function crearRouterPortalPublico({
         obtenerAcceso(pool, numeroRadicado));
 
     router.post('/acceso', async (req, res, next) => {
+        let connection;
         try {
             const numero = normalizarRadicado(req.body?.numero_radicado);
             const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
@@ -536,20 +545,31 @@ function crearRouterPortalPublico({
             if (!acceso || Number(acceso.activo) !== 1 || !coincide) {
                 return res.status(401).json({ success: false, message: 'Radicado o PIN no validos.' });
             }
-            const estado = await consultarEstado(pool, numero);
-            await pool.execute(
+            // El bloqueo serializa el acceso con la rotación del PIN: un acceso
+            // rechazado no deja un evento de entrada correcta.
+            connection = await pool.getConnection();
+            await connection.beginTransaction();
+            try {
+                await bloquearAccesoPortal(connection, numero, acceso.version);
+            } catch (error) {
+                if (error.status === 401) throw fallo(401, 'El acceso publico cambio; vuelve a ingresar el PIN.');
+                throw error;
+            }
+            const estado = await consultarEstado(connection, numero);
+            await connection.execute(
                 `INSERT INTO eventos_portal_respuesta(numero_radicado,tipo,ocurrido_en_utc)
                  VALUES (?,'acceso',UTC_TIMESTAMP(6))`, [numero]);
-            const accesoVigente = await obtenerAcceso(pool, numero);
-            if (!accesoVigente || Number(accesoVigente.activo) !== 1 ||
-                Number(accesoVigente.version) !== Number(acceso.version)) {
-                throw fallo(401, 'El acceso publico cambio; vuelve a ingresar el PIN.');
-            }
-            const sesion = tokenPortal(sesiones, numero, accesoVigente.version, clock());
+            await connection.commit();
+            const sesion = tokenPortal(sesiones, numero, acceso.version, clock());
             return res.json({ success: true, token: sesion.token, token_type: 'Bearer',
                 expires_in: DURACION_TOKEN_MS / 1000,
                 expira_en: new Date(sesion.expira).toISOString(), estado });
-        } catch (error) { return next(error); }
+        } catch (error) {
+            if (connection) {
+                try { await connection.rollback(); } catch { /* conserva el error original */ }
+            }
+            return next(error);
+        } finally { if (connection) connection.release(); }
     });
 
     router.get('/estado', autenticarPortal, async (req, res, next) => {

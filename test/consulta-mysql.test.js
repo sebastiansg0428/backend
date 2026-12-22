@@ -199,9 +199,9 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
         assert.equal(respuesta.status, 200);
         return respuesta.json();
     };
-    assert.deepEqual((await criticosAgrupados('')).resumen, { total: 32, hoy: 32, criticos: 4 });
+    assert.deepEqual((await criticosAgrupados('')).resumen, { total: 32, hoy: 32, criticos: 4, por_vencer: 1, vencidos: 3 });
     const criticosCompletos = await criticosAgrupados('&criticos=1');
-    assert.deepEqual(criticosCompletos.resumen, { total: 32, hoy: 32, criticos: 4 });
+    assert.deepEqual(criticosCompletos.resumen, { total: 32, hoy: 32, criticos: 4, por_vencer: 1, vencidos: 3 });
     assert.equal(criticosCompletos.total, 4);
     assert.equal(new Set(criticosCompletos.radicados.map(r => r.numero_radicado)).size, 4);
     const globalCritico = criticosCompletos.radicados.find(r => r.numero_radicado === global);
@@ -225,6 +225,16 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     for (const indice of [0, 1, 2]) assert.equal(await alertaGlobal(indice), true);
     const vencidosAgrupados = await criticosAgrupados('&indicador=vencidos');
     assert.equal(vencidosAgrupados.total, 3);
+    assert.deepEqual(vencidosAgrupados.resumen, criticosCompletos.resumen);
+    assert.equal((await criticosAgrupados('&indicador=por_vencer')).total, 1);
+    // FEAT-114: sin respuesta de la responsable, el funcionario conserva el vencido.
+    const vencidoFuncionario = async () => {
+        const resultado = await consulta(2, '&indicador=vencidos');
+        assert.equal(resultado.resumen.vencidos, resultado.total);
+        assert.equal(resultado.resumen.por_vencer + resultado.resumen.vencidos, resultado.resumen.criticos);
+        return resultado.radicados.some(r => r.numero_radicado === global);
+    };
+    assert.equal(await vencidoFuncionario(), true);
     assert.deepEqual(vencidosAgrupados.radicados.map(r => r.numero_radicado).sort(),
         [numeros[0], numeros[1], global].sort());
     assert.equal((await criticosAgrupados(`&busqueda=${numeros[1]}`)).resumen.total, 32);
@@ -310,9 +320,10 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     await pool.execute(
         "UPDATE radicado_dependencias SET estado = 'Recibido', fecha_respuesta = NULL WHERE id = ?",
         [asignaciones[0]]);
-    for (const filtro of ['&criticos=1', '&indicador=vencidos']) {
+    assert.equal(await vencidoFuncionario(), false);
+    for (const [filtro, campo] of [['&criticos=1', 'criticos'], ['&indicador=vencidos', 'vencidos']]) {
         const criticos = await criticosAgrupados(filtro);
-        assert.equal(criticos.resumen.criticos, criticos.total);
+        assert.equal(criticos.resumen[campo], criticos.total);
         assert.equal(criticos.radicados.some(r => r.numero_radicado === global), false);
     }
     for (const indice of [0, 1, 2]) assert.equal(await alertaGlobal(indice), false);

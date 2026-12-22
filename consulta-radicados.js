@@ -368,7 +368,7 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         await connection.query('START TRANSACTION READ ONLY');
         enTransaccion = true;
-        let resumen = { total: 0, hoy: 0, criticos: 0 };
+        let resumen = { total: 0, hoy: 0, criticos: 0, por_vencer: 0, vencidos: 0 };
         // FIX-113: la bandeja agrupada cuenta radicados; la detallada y las alertas, asignaciones.
         const agrupada = !soloAlertas && opciones.presentacion === 'agrupada';
         if (!soloAlertas) {
@@ -385,14 +385,14 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         // El cuarto dia habil delimita tambien fines de semana/festivos tras el tercero.
         const cuartoHabil = agregarDias(hoy, 4, 'habiles');
         const cuartoCalendario = agregarDias(hoy, 4, 'calendario');
-        // FIX-113: en la bandeja agrupada y en las alertas, un global ya respondido
-        // por su responsable deja de estar pendiente.
-        const excluirGlobalRespondido = agrupada || soloAlertas ? `NOT (
+        // FIX-113 y FEAT-114: un global ya respondido por su responsable deja de estar
+        // pendiente en la bandeja de todos los roles y en las alertas.
+        const candidatos = `NOT (
                 r.destino_todas_dependencias = 1 AND r.requiere_respuesta = 1
                 AND COALESCE(r.dependencia_responsable_id, 0) > 0
                 AND EXISTS (SELECT 1 FROM respuestas_radicado rr
-                    WHERE rr.numero_radicado = r.numero_radicado)) AND ` : '';
-        const candidatos = `${excluirGlobalRespondido}COALESCE(r.requiere_respuesta, 1) <> 0
+                    WHERE rr.numero_radicado = r.numero_radicado))
+            AND COALESCE(r.requiere_respuesta, 1) <> 0
             AND (${ESTADO_NORMALIZADO}) <> 'respondido'
             AND ${EXCLUIR_GLOBAL_ENTERADO_NO_RESPONSABLE}
             AND (CASE WHEN r.destino_todas_dependencias = 1
@@ -442,9 +442,13 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
                 if (esAsignacionGlobalEnteradaNoResponsable(row)) continue;
                 const nivel = presentarAlerta(row).semaforo.nivel;
                 if (!['alerta', 'vencido'].includes(nivel)) continue;
-                if (nivelIndicador && nivel !== nivelIndicador) continue;
-                if (!agrupada || row.numero_radicado !== ultimoCritico) resumen.criticos++;
+                if (!agrupada || row.numero_radicado !== ultimoCritico) {
+                    resumen.criticos++;
+                    resumen[nivel === 'alerta' ? 'por_vencer' : 'vencidos']++;
+                }
                 ultimoCritico = row.numero_radicado;
+                // FEAT-114: el resumen se cuenta antes de filtrar, para que no cambie.
+                if (nivelIndicador && nivel !== nivelIndicador) continue;
                 if (!Number(row.coincide_filtros)) continue;
                 if (agrupada && row.numero_radicado === ultimoCoincidente) continue;
                 ultimoCoincidente = row.numero_radicado;

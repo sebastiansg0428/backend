@@ -202,7 +202,9 @@ test('pagina mantiene contadores globales, limita detalles y calcula alertas en 
     assert.equal(resultado.radicados[0].respuesta_interna_pendiente, false);
     assert.equal(resultado.vista, 'recibidos');
     assert.equal(resultado.total, 700);
-    assert.deepEqual(resultado.resumen, { total: 1000, hoy: 600, criticos: 501 });
+    assert.deepEqual(resultado.resumen, {
+        total: 1000, hoy: 600, criticos: 501, por_vencer: 501, vencidos: 0
+    });
     assert.equal(resultado.paginas, 28);
     assert.equal(resultado.has_more, true);
     const alertas = await consultarPagina(fakePool, usuario, opcionesConsulta({ pagina: '2' }), 3, true);
@@ -214,6 +216,15 @@ test('pagina mantiene contadores globales, limita detalles y calcula alertas en 
     const consultasCandidatos = consultas.filter(c => c.sql.includes('AS coincide_filtros'));
     assert.equal(consultasCandidatos.length, 6);
     assert.ok(consultasCandidatos.every(c => !c.sql.includes('r.*')));
+    // FEAT-114: la bandeja detallada también excluye los globales ya respondidos.
+    assert.ok(consultasCandidatos.every(c =>
+        /NOT \(\s*r\.destino_todas_dependencias = 1 AND r\.requiere_respuesta = 1/.test(c.sql)));
+    const filtradaVencidos = await consultarPagina(fakePool, usuario,
+        opcionesConsulta({ pagina: '1', indicador: 'vencidos' }));
+    assert.equal(filtradaVencidos.total, 0);
+    assert.deepEqual(filtradaVencidos.resumen, {
+        total: 1000, hoy: 600, criticos: 501, por_vencer: 501, vencidos: 0
+    });
     assert.match(consultasCandidatos[0].sql,
         /NULLIF\(CONVERT\(rd\.estado USING utf8mb4\) COLLATE utf8mb4_unicode_ci, ''\)/);
     assert.match(consultasCandidatos[0].sql,
@@ -500,7 +511,9 @@ test('FIX-113: los indicadores y la lista crítica agrupada cuentan cada radicad
             { rol: 'administrador', dependencia_id: null },
             opcionesConsulta({ pagina, limite: '1', presentacion: 'agrupada', criticos: '1' })
         );
-        assert.deepEqual(resultado.resumen, { total: 77, hoy: 1, criticos: 2 });
+        assert.deepEqual(resultado.resumen, {
+            total: 77, hoy: 1, criticos: 2, por_vencer: 0, vencidos: 2
+        });
         assert.equal(resultado.total, 2);
         assert.equal(resultado.paginas, 2);
         assert.equal(resultado.has_more, pagina === '1');

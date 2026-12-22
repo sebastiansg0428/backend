@@ -40,6 +40,7 @@ separada y no como estado.
 | SEC-111 | [Revalidación transaccional de operaciones sensibles](111-revalidacion-transaccional-operaciones-sensibles.md) | completed | — | API, seguridad, pruebas |
 | SEC-112 | [Remediación de auditoría, consulta agrupada, cola de conexiones y caché de PDF, lote 13](112-remediacion-seguridad-lote-13.md) | completed | — | API, seguridad, frontend, pruebas |
 | FIX-113 | [Indicadores de la bandeja agrupada por radicado](113-indicadores-por-radicado.md) | completed | — | API, pruebas |
+| FEAT-114 | [Tarjetas «Por vencer» y «Vencidos» y filtros de la bandeja](114-tarjetas-y-filtros-bandeja.md) | completed | — | API, frontend, pruebas |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

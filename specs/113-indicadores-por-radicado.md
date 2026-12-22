@@ -27,7 +27,7 @@ cuenten y muestren cada radicado una sola vez.
 - El dashboard y su exportación no se modifican.
 - Sin cambios de rutas, campos, permisos, frontend, esquema ni datos.
 - El efecto de `indicador=por_vencer|vencidos` sobre `resumen.criticos` se
-  conserva: cuenta solo los críticos de ese nivel.
+  conserva: cuenta solo los críticos de ese nivel. **Sustituido por FEAT-114.**
 
 # Contrato y reglas
 

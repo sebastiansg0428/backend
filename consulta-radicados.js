@@ -369,17 +369,30 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         await connection.query('START TRANSACTION READ ONLY');
         enTransaccion = true;
         let resumen = { total: 0, hoy: 0, criticos: 0 };
+        // FIX-113: la bandeja agrupada cuenta radicados; la detallada y las alertas, asignaciones.
+        const agrupada = !soloAlertas && opciones.presentacion === 'agrupada';
         if (!soloAlertas) {
+            const conteos = agrupada
+                ? `COUNT(DISTINCT r.numero_radicado) AS total,
+                    COUNT(DISTINCT CASE WHEN DATE(${FECHA}) = ? THEN r.numero_radicado END) AS hoy`
+                : `COUNT(*) AS total,
+                    COALESCE(SUM(DATE(${FECHA}) = ?), 0) AS hoy`;
             const [totales] = await connection.execute(
-                `SELECT COUNT(*) AS total,
-                    COALESCE(SUM(DATE(${FECHA}) = ?), 0) AS hoy
+                `SELECT ${conteos}
                  ${FROM} WHERE ${base}`, [hoy, ...valoresBase]);
             resumen = { ...resumen, total: Number(totales[0].total), hoy: Number(totales[0].hoy) };
         }
         // El cuarto dia habil delimita tambien fines de semana/festivos tras el tercero.
         const cuartoHabil = agregarDias(hoy, 4, 'habiles');
         const cuartoCalendario = agregarDias(hoy, 4, 'calendario');
-        const candidatos = `COALESCE(r.requiere_respuesta, 1) <> 0
+        // FIX-113: en la bandeja agrupada y en las alertas, un global ya respondido
+        // por su responsable deja de estar pendiente.
+        const excluirGlobalRespondido = agrupada || soloAlertas ? `NOT (
+                r.destino_todas_dependencias = 1 AND r.requiere_respuesta = 1
+                AND COALESCE(r.dependencia_responsable_id, 0) > 0
+                AND EXISTS (SELECT 1 FROM respuestas_radicado rr
+                    WHERE rr.numero_radicado = r.numero_radicado)) AND ` : '';
+        const candidatos = `${excluirGlobalRespondido}COALESCE(r.requiere_respuesta, 1) <> 0
             AND (${ESTADO_NORMALIZADO}) <> 'respondido'
             AND ${EXCLUIR_GLOBAL_ENTERADO_NO_RESPONSABLE}
             AND (CASE WHEN r.destino_todas_dependencias = 1
@@ -400,6 +413,9 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
             ? 'alerta' : opciones.indicador === 'vencidos' ? 'vencido' : null;
         let cursor = null;
         let candidatosExaminados = 0;
+        // ORDEN mantiene contiguas las asignaciones de un radicado, incluso entre lotes.
+        let ultimoCritico = null;
+        let ultimoCoincidente = null;
         while (true) {
             const limiteLote = Math.min(
                 TAMANO_LOTE_CANDIDATOS,
@@ -427,8 +443,11 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
                 const nivel = presentarAlerta(row).semaforo.nivel;
                 if (!['alerta', 'vencido'].includes(nivel)) continue;
                 if (nivelIndicador && nivel !== nivelIndicador) continue;
-                resumen.criticos++;
+                if (!agrupada || row.numero_radicado !== ultimoCritico) resumen.criticos++;
+                ultimoCritico = row.numero_radicado;
                 if (!Number(row.coincide_filtros)) continue;
+                if (agrupada && row.numero_radicado === ultimoCoincidente) continue;
+                ultimoCoincidente = row.numero_radicado;
                 if (total >= inicio && claves.length < opciones.limite) {
                     claves.push([row.numero_radicado, row.radicado_dependencia_id || 0]);
                 }
@@ -442,7 +461,14 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
         let rows = [];
         const indicadorSemaforo = INDICADORES_SEMAFORO.has(opciones.indicador);
         if (opciones.criticos || indicadorSemaforo || soloAlertas) {
-            if (claves.length) {
+            if (claves.length && agrupada) {
+                const numeros = claves.map(([numero]) => numero);
+                const [filas] = await connection.execute(
+                    `SELECT ${SELECT} ${FROM} WHERE ${base} AND ${filtro}
+                     AND r.numero_radicado IN (${numeros.map(() => '?').join(', ')}) ${ORDEN}`,
+                    [...valoresBase, ...valoresFiltro, ...numeros]);
+                rows = agruparRadicados(filas);
+            } else if (claves.length) {
                 [rows] = await connection.execute(
                     `SELECT ${SELECT} ${FROM} WHERE ${base} AND (${claves.map(() =>
                         '(r.numero_radicado = ? AND COALESCE(rd.id, 0) = ?)').join(' OR ')}) ${ORDEN}`,
@@ -483,7 +509,6 @@ async function consultarPagina(pool, usuario, opciones, dependenciaId = null, so
                 ? presentarRadicadoAgrupado(row, ahora, presentar)
                 : presentar(row))
             : rows.map(soloAlertas ? presentarAlerta : presentar);
-        if (!soloAlertas && opciones.presentacion === 'agrupada') resumen.total = total;
         await connection.commit();
         enTransaccion = false;
         return { success: true, total, ...(!soloAlertas ? { resumen } : {}),

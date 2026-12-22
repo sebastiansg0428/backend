@@ -189,7 +189,9 @@ o existe una confirmación incierta.
 - Las alertas de un radicado global externo se presentan con el estado de la
   asignación/dependencia consultada. Una respuesta registrada por Planeación no
   convierte en `completada` una asignación pendiente de otra dependencia; la
-  presentación agrupada del radicado conserva su semáforo global.
+  presentación agrupada del radicado conserva su semáforo global. **Sustituido
+  el 2026-12-22 por FIX-113:** respondido el global por su responsable, ya no se
+  presenta en alertas para ninguna dependencia.
 - Cancelar la ventana nativa de selección de archivos mantiene abierto el
   diálogo de respuesta, conserva los datos y devuelve el foco al botón
   `Seleccionar archivos PDF`.

@@ -228,7 +228,7 @@ test('alertas de un global externo usan el estado de la asignacion consultada', 
         numero_radicado: 'RAD-GLOBAL-ALERTA', destino_todas_dependencias: 1,
         radicado_dependencia_id: 10, seguimiento_estado: 'Recibido', estado: 'Recibido',
         tipo_comunicacion: 'Externa', requiere_respuesta: 1,
-        dependencia_responsable_id: 4, respuesta_disponible: 1,
+        dependencia_responsable_id: 4, respuesta_disponible: 0,
         termino_fecha_recepcion: hoy,
         termino_dias: 2, termino_tipo_dias: 'calendario',
         termino_fecha_limite_actual: agregarDias(hoy, 2, 'calendario'), coincide_filtros: 1
@@ -244,7 +244,11 @@ test('alertas de un global externo usan el estado de la asignacion consultada', 
     const connection = {
         async query() { },
         async execute(sql) {
-            if (sql.includes('AS coincide_filtros')) return [[pendiente, respondida, enterada]];
+            if (sql.includes('AS coincide_filtros')) {
+                // FIX-113: los globales ya respondidos por su responsable se excluyen en SQL.
+                assert.match(sql, /NOT \(\s*r\.destino_todas_dependencias = 1 AND r\.requiere_respuesta = 1[\s\S]*FROM respuestas_radicado rr/);
+                return [[pendiente, respondida, enterada]];
+            }
             if (sql.includes('SELECT r.*,')) return [[pendiente]];
             throw new Error('Consulta inesperada: ' + sql);
         },
@@ -446,6 +450,63 @@ test('semaforo agrupado de global externo responde al flujo global sin alterar a
     assert.equal(individual.estado, 'Recibido');
     assert.equal(individual.fecha_limite_actual, '2099-01-01');
     assert.equal(individual.semaforo.nivel, 'a_tiempo');
+});
+
+test('FIX-113: los indicadores y la lista crítica agrupada cuentan cada radicado una vez', async () => {
+    const hoy = obtenerFechaLocal(new Date(), 'hoy');
+    const base = {
+        estado: 'Recibido', requiere_respuesta: 1, tipo_comunicacion: 'Interna',
+        termino_fecha_recepcion: hoy, termino_dias: 10, termino_tipo_dias: 'habiles',
+        termino_fecha_limite_actual: '2026-11-06',
+        fecha_ordenamiento: '2026-11-03 00:00:00', coincide_filtros: 1
+    };
+    // 300 asignaciones obligan a repartir el mismo radicado en dos lotes de 250.
+    const global = Array.from({ length: 300 }, (_, i) => ({
+        ...base, numero_radicado: 'RAD-GLOBAL', destino_todas_dependencias: 1,
+        radicado_dependencia_id: 300 - i, seguimiento_dependencia_id: 300 - i,
+        seguimiento_dependencia_nombre: `Dependencia ficticia ${300 - i}`,
+        seguimiento_estado: 'Recibido', coincide_filtros: i === 0 ? 0 : 1
+    }));
+    const individual = {
+        ...base, numero_radicado: 'RAD-INDIVIDUAL', destino_todas_dependencias: 0,
+        radicado_dependencia_id: null
+    };
+    const candidatos = [...global, individual];
+    for (const [pagina, esperado, filas] of [['1', 'RAD-GLOBAL', global], ['2', 'RAD-INDIVIDUAL', [individual]]]) {
+        let leidos = 0;
+        const connection = {
+            async query() { },
+            async execute(sql, valores) {
+                if (sql.includes('AS coincide_filtros')) {
+                    const lote = candidatos.slice(leidos, leidos + valores.at(-1));
+                    leidos += lote.length;
+                    return [lote];
+                }
+                if (sql.includes('AS hoy')) {
+                    assert.match(sql, /COUNT\(DISTINCT r\.numero_radicado\) AS total/);
+                    assert.match(sql, /COUNT\(DISTINCT CASE WHEN .* THEN r\.numero_radicado END\) AS hoy/);
+                    return [[{ total: 77, hoy: 1 }]];
+                }
+                if (sql.includes('SELECT r.*,')) {
+                    assert.equal(valores.at(-1), esperado);
+                    return [filas];
+                }
+                throw new Error('Consulta inesperada: ' + sql);
+            },
+            async commit() { }, async rollback() { }, release() { }
+        };
+        const resultado = await consultarPagina(
+            { async getConnection() { return connection; } },
+            { rol: 'administrador', dependencia_id: null },
+            opcionesConsulta({ pagina, limite: '1', presentacion: 'agrupada', criticos: '1' })
+        );
+        assert.deepEqual(resultado.resumen, { total: 77, hoy: 1, criticos: 2 });
+        assert.equal(resultado.total, 2);
+        assert.equal(resultado.paginas, 2);
+        assert.equal(resultado.has_more, pagina === '1');
+        assert.deepEqual(resultado.radicados.map(r => r.numero_radicado), [esperado]);
+        assert.equal(resultado.radicados[0].asignaciones.length, pagina === '1' ? 300 : 0);
+    }
 });
 
 test('SEC-112: la vista agrupada pagina en SQL y solo carga las filas de la página', async () => {

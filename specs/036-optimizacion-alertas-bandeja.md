@@ -31,7 +31,8 @@ los contratos públicos.
 - Los radicados individuales y globales mantendrán sus reglas de seguimiento.
 - En un global externo con respuesta institucional, una asignación no responsable
   en estado `Enterado` no genera alerta; una asignación en `Recibido` continúa
-  siendo alertable según su plazo.
+  siendo alertable según su plazo. **Sustituido el 2026-12-22 por FIX-113:** si
+  la responsable ya respondió, ninguna asignación del global genera alerta.
 - La transacción seguirá siendo `REPEATABLE READ READ ONLY`.
 
 ## Fuera de alcance
@@ -99,3 +100,13 @@ de las demás dependencias.
 Las vistas React y legacy formatean las fechas históricas con
 `America/Bogota`, incluso cuando el valor SQL no contiene zona horaria. No se
 modifican contratos, permisos, tablas ni datos.
+
+## Cambio de regla: global ya respondido (2026-12-22)
+
+Por decisión del responsable (FIX-113), cuando la dependencia responsable de un
+global que requiere respuesta ya respondió, el radicado sale de `/api/alertas`
+para todas las dependencias, aunque alguna siga en `Recibido`. Aplica a globales
+internos y externos y sustituye lo que dicen las dos correcciones anteriores
+sobre ese caso. Mientras no haya respuesta, la regla por asignación se conserva.
+El seguimiento por dependencia sigue mostrando quién está en `Recibido` o
+`Enterado`.

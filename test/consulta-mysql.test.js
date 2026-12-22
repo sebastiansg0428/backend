@@ -189,6 +189,48 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
         agrupadaPorPaginas.push(...parcial.radicados);
     }
     assert.deepEqual(agrupadaPorPaginas, agrupadaCompleta.radicados);
+    // FIX-113: con sus dos dependencias pendientes, el global cuenta y aparece una vez.
+    await pool.execute(
+        "UPDATE radicado_dependencias SET estado = 'Recibido', fecha_respuesta = NULL WHERE id = ?",
+        [asignaciones[0]]);
+    const criticosAgrupados = async (extra, pagina = 1, limite = 100) => {
+        const respuesta = await solicitar(0,
+            `/api/radicados?pagina=${pagina}&limite=${limite}&presentacion=agrupada${extra}`);
+        assert.equal(respuesta.status, 200);
+        return respuesta.json();
+    };
+    assert.deepEqual((await criticosAgrupados('')).resumen, { total: 32, hoy: 32, criticos: 4 });
+    const criticosCompletos = await criticosAgrupados('&criticos=1');
+    assert.deepEqual(criticosCompletos.resumen, { total: 32, hoy: 32, criticos: 4 });
+    assert.equal(criticosCompletos.total, 4);
+    assert.equal(new Set(criticosCompletos.radicados.map(r => r.numero_radicado)).size, 4);
+    const globalCritico = criticosCompletos.radicados.find(r => r.numero_radicado === global);
+    assert.equal(globalCritico.asignaciones.length, 2);
+    const criticosPorPaginas = [];
+    for (let pagina = 1; pagina <= 4; pagina++) {
+        const parcial = await criticosAgrupados('&criticos=1', pagina, 1);
+        assert.equal(parcial.paginas, 4);
+        assert.equal(parcial.has_more, pagina < 4);
+        criticosPorPaginas.push(...parcial.radicados);
+    }
+    assert.deepEqual(criticosPorPaginas, criticosCompletos.radicados);
+    // El radicado heredado (numeros[0]) también vence: su plazo parte de fecha_creacion, en 2000.
+    const alertaGlobal = async indice => {
+        const respuesta = await solicitar(indice,
+            `/api/alertas?pagina=1&limite=100&dependencia_id=${dependencias[0]}`);
+        assert.equal(respuesta.status, 200);
+        return (await respuesta.json()).alertas.some(r => r.numero_radicado === global);
+    };
+    // Sin respuesta de la responsable, la dependencia pendiente sigue alertada.
+    for (const indice of [0, 1, 2]) assert.equal(await alertaGlobal(indice), true);
+    const vencidosAgrupados = await criticosAgrupados('&indicador=vencidos');
+    assert.equal(vencidosAgrupados.total, 3);
+    assert.deepEqual(vencidosAgrupados.radicados.map(r => r.numero_radicado).sort(),
+        [numeros[0], numeros[1], global].sort());
+    assert.equal((await criticosAgrupados(`&busqueda=${numeros[1]}`)).resumen.total, 32);
+    await pool.execute(
+        'UPDATE radicado_dependencias SET estado = ?, fecha_respuesta = ? WHERE id = ?',
+        ['  rEsPoNdIdO  ', `${hoy} 09:00:00`, asignaciones[0]]);
     // SEC-112: la corrección de dependencia responsable responde 200 y queda auditada.
     for (const dependencia of [dependencias[0], dependencias[1]]) {
         const correccion = await solicitar(0, `/api/radicados/${global}/dependencia-responsable`, {
@@ -263,5 +305,18 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
         method: 'POST', body: respuestaGlobal
     })).status, 201);
     assert.equal((await consulta(3, '&criticos=1')).total, 0);
+    // FIX-113: respondido por la responsable, el global sale de críticos aunque otra
+    // dependencia siga en Recibido, y conserva su seguimiento en la bandeja.
+    await pool.execute(
+        "UPDATE radicado_dependencias SET estado = 'Recibido', fecha_respuesta = NULL WHERE id = ?",
+        [asignaciones[0]]);
+    for (const filtro of ['&criticos=1', '&indicador=vencidos']) {
+        const criticos = await criticosAgrupados(filtro);
+        assert.equal(criticos.resumen.criticos, criticos.total);
+        assert.equal(criticos.radicados.some(r => r.numero_radicado === global), false);
+    }
+    for (const indice of [0, 1, 2]) assert.equal(await alertaGlobal(indice), false);
+    const globalRespondido = (await criticosAgrupados('')).radicados.find(r => r.numero_radicado === global);
+    assert.deepEqual(globalRespondido.asignaciones.map(a => a.estado).sort(), ['Recibido', 'Respondido']);
     entorno.marcarVerificada();
 });

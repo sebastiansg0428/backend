@@ -227,3 +227,43 @@ test('gestion de usuarios crea, consulta, edita, inactiva y reactiva sin borrar 
     assert.equal(errores.length, 4);
     assert.equal(consultas.some(({ sql }) => sql.startsWith('DELETE')), false);
 });
+
+test('login acepta el correo en mayusculas y exige la contrasena exacta', async t => {
+    t.mock.method(require('../limites-login'), 'reservarIntento', async () => ({ permitido: true, reintentarEn: 0 }));
+    const password = 'Password-de-prueba-123';
+    const usuario = {
+        id: 61, nombre: 'Admin', email: 'admin@example.test', rol: 'administrador',
+        dependencia_id: null, activo: 1, password: await hashPassword(password)
+    };
+    t.after(() => revocarSesiones(usuario.id));
+    const correosConsultados = [];
+    // La comparacion exacta demuestra que normaliza el backend y no la colacion de MySQL.
+    t.mock.method(pool, 'execute', async (sql, valores) => {
+        assert.match(sql, /WHERE u\.email = \? LIMIT 1/);
+        correosConsultados.push(valores[0]);
+        return [valores[0] === usuario.email ? [usuario] : []];
+    });
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise((resolve, reject) =>
+        server.close(error => error ? reject(error) : resolve())));
+    const login = (email, clave) => fetch(`http://127.0.0.1:${server.address().port}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: clave })
+    });
+
+    for (const email of ['admin@example.test', 'ADMIN@example.test', ' ADMIN@EXAMPLE.TEST ']) {
+        const respuesta = await login(email, password);
+        assert.equal(respuesta.status, 200);
+        const resultado = await respuesta.json();
+        assert.equal(resultado.usuario.id, usuario.id);
+        assert.equal(resultado.usuario.email, usuario.email);
+        assert.equal(typeof resultado.token, 'string');
+        assert.equal('password' in resultado.usuario, false);
+    }
+    for (const clave of [password.toUpperCase(), password.toLowerCase()]) {
+        assert.equal((await login('ADMIN@example.test', clave)).status, 401);
+    }
+    assert.deepEqual(correosConsultados, Array(5).fill(usuario.email));
+});

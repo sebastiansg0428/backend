@@ -200,7 +200,8 @@ No se envia correo automaticamente ni se certifica notificacion legal.
 **Internos individuales con respuesta:** solo un funcionario de la dependencia
 actualmente responsable puede responder; administrador y Ventanilla consultan.
 La transaccion crea respuesta, PDF, estado, auditoria y recepcion digital para
-la dependencia de origen (`dependencia_remitente_id`). No exige PDF ni evidencia
+la dependencia de origen (`dependencia_remitente_id`). Exige al menos un PDF
+(FEAT-116), pero no evidencia
 fisica de envio. La respuesta queda disponible al confirmar; una pantalla ya
 abierta debe actualizar la bandeja (no hay WebSocket, push ni correo).
 La dependencia de origen recibe acceso exclusivamente a la respuesta y sus PDF,
@@ -1707,8 +1708,10 @@ por origen. No requiere migración. Despliega backend/frontend coordinadamente
 y reinicia el backend para incluir la dependencia en la respuesta completa.
 
 `POST /api/radicados/:numero_radicado/respuesta` acepta `multipart/form-data`
-con `contenido` (10 a 10.000 caracteres), `plantilla` opcional y hasta 5 PDFs
-en el campo repetido `archivos` (máximo 10 MB por archivo). La tabla existente
+con `contenido` (10 a 10.000 caracteres), `plantilla` opcional y de 1 a 5 PDFs
+en el campo repetido `archivos` (máximo 10 MB por archivo). Sin PDF responde `400`
+con `Adjunta al menos un archivo PDF.`; las respuestas anteriores sin PDF se
+siguen consultando (FEAT-116). La tabla existente
 `respuestas_radicado` guarda la respuesta y `documentos_respuesta` conserva una
 fila por cada PDF; aplica [005_documentos_respuesta.sql](migrations/005_documentos_respuesta.sql)
 una sola vez para crear esta tabla hija. Los documentos nuevos se guardan en

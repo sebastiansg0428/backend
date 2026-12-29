@@ -1778,6 +1778,9 @@ app.post(
             (req.files || []).forEach(eliminarArchivoSubido);
             return responderError(res, 400, 'La respuesta debe tener entre 10 y 10.000 caracteres.');
         }
+        if (!req.files?.length) {
+            return responderError(res, 400, 'Adjunta al menos un archivo PDF.');
+        }
         let connection;
         let reversionIntentada = false;
         try {

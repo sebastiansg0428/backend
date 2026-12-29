@@ -101,9 +101,10 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal(respuesta.status, 201, await respuesta.clone().text());
         return (await respuesta.json()).traslado;
     }
-    const responder = async (actor, numero) => {
+    const responder = async (actor, numero, conPdf = true) => {
         const form = new FormData();
         form.append('contenido', 'Respuesta institucional exclusivamente ficticia.');
+        if (conPdf) form.append('archivos', new Blob([bytesInformativo], { type: 'application/pdf' }), 'respuesta-ficticia.pdf');
         return fetch(`${url}/api/radicados/${numero}/respuesta`, {
             method: 'POST', headers: { Authorization: `Bearer ${tokens[actor]}` }, body: form,
         });
@@ -285,6 +286,24 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
             await pool.query('DROP TRIGGER fixture_fallo_audit');
         }
         assert.equal((await pedir(2, `/api/traslados/${solicitud.id}/decision`, aprobar)).status, 200);
+    });
+
+    await t.test('116 exige PDF a funcionario y administrador sin alterar el radicado', async () => {
+        for (const actor of [0, 3]) {
+            const numero = await radicar();
+            const rechazo = await responder(actor, numero, false);
+            assert.equal(rechazo.status, 400);
+            assert.equal((await rechazo.json()).message, 'Adjunta al menos un archivo PDF.');
+            const [[radicado]] = await pool.execute('SELECT estado FROM radicados WHERE numero_radicado=?', [numero]);
+            assert.equal(radicado.estado, 'En trámite');
+            const [[conteo]] = await pool.execute('SELECT COUNT(*) AS n FROM respuestas_radicado WHERE numero_radicado=?', [numero]);
+            assert.equal(Number(conteo.n), 0);
+            assert.equal((await responder(actor, numero)).status, 201);
+            const [documentos] = await pool.execute(
+                `SELECT d.nombre_archivo FROM documentos_respuesta d JOIN respuestas_radicado r ON r.id = d.respuesta_id
+                 WHERE r.numero_radicado=?`, [numero]);
+            assert.deepEqual(documentos.map(d => d.nombre_archivo), ['respuesta-ficticia.pdf']);
+        }
     });
 
     await t.test('024 mantiene 409 concurrente individual y respuestas independientes globales', async () => {

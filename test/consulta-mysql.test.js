@@ -311,6 +311,7 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
     const respuestaGlobal = new FormData();
     respuestaGlobal.append('contenido', 'Respuesta ficticia de la oficina B.');
     respuestaGlobal.append('radicado_dependencia_id', String(asignaciones[1]));
+    respuestaGlobal.append('archivos', new Blob([bytes], { type: 'application/pdf' }), 'respuesta-global-fixture.pdf');
     assert.equal((await solicitar(3, `/api/radicados/${global}/respuesta`, {
         method: 'POST', body: respuestaGlobal
     })).status, 201);

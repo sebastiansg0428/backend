@@ -74,6 +74,14 @@ test('clasifica errores de cuerpo y carga sin exponer rutas ni contenido', async
         });
         assert.equal(excedido.status, 400);
         assert.equal((await excedido.json()).message, 'Cada PDF debe pesar máximo 10 MB.');
+        // El mock solo admite la consulta de sesión: el rechazo ocurre sin tocar el radicado.
+        const sinPdf = new FormData();
+        sinPdf.append('contenido', 'Contenido de respuesta de prueba');
+        const faltante = await fetch(url + ruta, {
+            method: 'POST', body: sinPdf, headers: { Authorization: `Bearer ${token}` }
+        });
+        assert.equal(faltante.status, 400);
+        assert.deepEqual(await faltante.json(), { success: false, message: 'Adjunta al menos un archivo PDF.' });
         await t.test(`fallo de almacenamiento ${ruta}`, async caso => {
             const errorDisco = Object.assign(new Error('EACCES C:\\ruta-privada\\archivo.pdf'), { code: 'EACCES' });
             caso.mock.method(fs, 'createWriteStream', () => new Writable({

@@ -42,6 +42,7 @@ separada y no como estado.
 | FIX-113 | [Indicadores de la bandeja agrupada por radicado](113-indicadores-por-radicado.md) | completed | — | API, pruebas |
 | FEAT-114 | [Tarjetas «Por vencer» y «Vencidos» y filtros de la bandeja](114-tarjetas-y-filtros-bandeja.md) | completed | — | API, frontend, pruebas |
 | SEC-115 | [Remediación de los hallazgos bajos de auditoría, lote 14](115-remediacion-seguridad-lote-14.md) | completed | — | API, seguridad, frontend, pruebas |
+| FEAT-116 | [PDF obligatorio al responder un radicado](116-pdf-obligatorio-en-respuesta.md) | completed | — | API, frontend, pruebas |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

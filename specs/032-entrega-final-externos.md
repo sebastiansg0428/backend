@@ -42,7 +42,9 @@ entrega acreditada y el radicado pasa a `Entregado`.
    estado `Respondido`.
    En un global con respuesta solo puede responder la dependencia responsable
    seleccionada por Ventanilla o Administrador. La respuesta es única para el
-   global y queda vinculada a su asignación responsable.
+   global y queda vinculada a su asignación responsable. Desde
+   [FEAT-117](117-respuesta-excepcional-administrador.md), el Administrador puede
+   registrarla en nombre de esa dependencia, con motivo obligatorio.
 2. Una respuesta externa no se publica automáticamente en el portal. Solo
    Administrador o Ventanilla puede publicarla; se registra actor, rol y fecha.
    Retirarla solo está permitido si no se ha confirmado ningún acuse web para

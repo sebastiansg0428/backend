@@ -101,9 +101,10 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
         assert.equal(respuesta.status, 201, await respuesta.clone().text());
         return (await respuesta.json()).traslado;
     }
-    const responder = async (actor, numero, conPdf = true) => {
+    const responder = async (actor, numero, { conPdf = true, motivo } = {}) => {
         const form = new FormData();
         form.append('contenido', 'Respuesta institucional exclusivamente ficticia.');
+        if (motivo) form.append('motivo_excepcion', motivo);
         if (conPdf) form.append('archivos', new Blob([bytesInformativo], { type: 'application/pdf' }), 'respuesta-ficticia.pdf');
         return fetch(`${url}/api/radicados/${numero}/respuesta`, {
             method: 'POST', headers: { Authorization: `Bearer ${tokens[actor]}` }, body: form,
@@ -291,19 +292,62 @@ test('traslados HTTP/MySQL: permisos, concurrencia, reintentos y plazos en base 
     await t.test('116 exige PDF a funcionario y administrador sin alterar el radicado', async () => {
         for (const actor of [0, 3]) {
             const numero = await radicar();
-            const rechazo = await responder(actor, numero, false);
+            const motivo = actor === 3 ? 'Dependencia ficticia sin funcionario.' : undefined;
+            const rechazo = await responder(actor, numero, { conPdf: false, motivo });
             assert.equal(rechazo.status, 400);
             assert.equal((await rechazo.json()).message, 'Adjunta al menos un archivo PDF.');
             const [[radicado]] = await pool.execute('SELECT estado FROM radicados WHERE numero_radicado=?', [numero]);
             assert.equal(radicado.estado, 'En trámite');
             const [[conteo]] = await pool.execute('SELECT COUNT(*) AS n FROM respuestas_radicado WHERE numero_radicado=?', [numero]);
             assert.equal(Number(conteo.n), 0);
-            assert.equal((await responder(actor, numero)).status, 201);
+            assert.equal((await responder(actor, numero, { motivo })).status, 201);
             const [documentos] = await pool.execute(
                 `SELECT d.nombre_archivo FROM documentos_respuesta d JOIN respuestas_radicado r ON r.id = d.respuesta_id
                  WHERE r.numero_radicado=?`, [numero]);
             assert.deepEqual(documentos.map(d => d.nombre_archivo), ['respuesta-ficticia.pdf']);
         }
+    });
+
+    await t.test('117 exige motivo al administrador y lo conserva solo en la trazabilidad autorizada', async () => {
+        const motivo = 'Dependencia ficticia sin funcionario disponible.';
+        const externo = await radicar();
+        const global = await radicar({ global: true });
+        await pool.execute('UPDATE radicados SET dependencia_responsable_id=? WHERE numero_radicado=?', [dependencias[0], global]);
+        await pool.execute('INSERT INTO radicado_dependencias(numero_radicado,dependencia_id) VALUES (?,?),(?,?)',
+            [global, dependencias[0], global, dependencias[1]]);
+        const carpeta = path.join(uploads, 'respuestas');
+        for (const numero of [externo, global]) {
+            const antes = await fs.readdir(carpeta).catch(() => []);
+            const rechazo = await responder(3, numero);
+            assert.equal(rechazo.status, 400);
+            assert.match((await rechazo.json()).message, /motivo por el que respondes en nombre de la dependencia/);
+            assert.deepEqual(await fs.readdir(carpeta).catch(() => []), antes);
+            const [[radicado]] = await pool.execute('SELECT estado FROM radicados WHERE numero_radicado=?', [numero]);
+            assert.equal(radicado.estado, 'En trámite');
+            assert.equal((await responder(2, numero, { motivo })).status, 403);
+
+            const aceptada = await responder(3, numero, { motivo });
+            assert.equal(aceptada.status, 201, await aceptada.clone().text());
+            assert.equal((await responder(3, numero, { motivo })).status, 409);
+            const [eventos] = await pool.execute(
+                "SELECT motivo, actor_role, dependencia_id FROM historial_radicado WHERE numero_radicado=? AND event_type='respuesta_enviada'", [numero]);
+            assert.deepEqual(eventos.map(e => ({ ...e })), [{
+                motivo: `Respuesta registrada por el Administrador en nombre de Oficina ficticia A. Motivo: ${motivo}`,
+                actor_role: 'administrador', dependencia_id: dependencias[0],
+            }]);
+            for (const actor of [0, 2, 3]) {
+                assert.ok((await (await pedir(actor, `/api/radicados/${numero}/historial`)).text()).includes(motivo));
+                const respuesta = await pedir(actor, `/api/radicados/${numero}/respuesta`);
+                assert.equal(respuesta.status, 200);
+                assert.equal((await respuesta.text()).includes(motivo), false);
+            }
+            assert.equal((await (await pedir(1, `/api/radicados/${numero}/historial`)).text()).includes(motivo), false);
+        }
+        const funcionario = await radicar();
+        assert.equal((await responder(0, funcionario, { motivo })).status, 201);
+        const [[evento]] = await pool.execute(
+            "SELECT motivo FROM historial_radicado WHERE numero_radicado=? AND event_type='respuesta_enviada'", [funcionario]);
+        assert.equal(evento.motivo, 'Respuesta institucional enviada.');
     });
 
     await t.test('024 mantiene 409 concurrente individual y respuestas independientes globales', async () => {

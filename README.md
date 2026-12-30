@@ -192,7 +192,8 @@ sujetos a retencion documental o referencias de sistemas externos.**
 ## Circuitos de respuesta: externos e internos
 
 **Externos individuales:** la dependencia responsable registra la respuesta;
-se conserva la excepcion del administrador. Ventanilla no redacta respuestas:
+se conserva la excepcion del administrador, que tambien aplica a globales que
+requieren respuesta y exige `motivo_excepcion` (FEAT-117). Ventanilla no redacta respuestas:
 notifica fuera del sistema y registra/acredita el envio mediante el seguimiento
 manual de 025/026. El administrador conserva su gestion de entregas externas.
 No se envia correo automaticamente ni se certifica notificacion legal.
@@ -201,8 +202,7 @@ No se envia correo automaticamente ni se certifica notificacion legal.
 actualmente responsable puede responder; administrador y Ventanilla consultan.
 La transaccion crea respuesta, PDF, estado, auditoria y recepcion digital para
 la dependencia de origen (`dependencia_remitente_id`). Exige al menos un PDF
-(FEAT-116), pero no evidencia
-fisica de envio. La respuesta queda disponible al confirmar; una pantalla ya
+(FEAT-116), pero no evidencia fisica de envio. La respuesta queda disponible al confirmar; una pantalla ya
 abierta debe actualizar la bandeja (no hay WebSocket, push ni correo).
 La dependencia de origen recibe acceso exclusivamente a la respuesta y sus PDF,
 no a los originales ni a las acciones de gestion del expediente.
@@ -1711,7 +1711,9 @@ y reinicia el backend para incluir la dependencia en la respuesta completa.
 con `contenido` (10 a 10.000 caracteres), `plantilla` opcional y de 1 a 5 PDFs
 en el campo repetido `archivos` (máximo 10 MB por archivo). Sin PDF responde `400`
 con `Adjunta al menos un archivo PDF.`; las respuestas anteriores sin PDF se
-siguen consultando (FEAT-116). La tabla existente
+siguen consultando (FEAT-116). Si responde un administrador, `motivo_excepcion` (10 a
+2.000 caracteres) es obligatorio: sin él responde `400` y, con él, queda en el evento
+`respuesta_enviada` del historial. Se ignora en funcionarios (FEAT-117). La tabla existente
 `respuestas_radicado` guarda la respuesta y `documentos_respuesta` conserva una
 fila por cada PDF; aplica [005_documentos_respuesta.sql](migrations/005_documentos_respuesta.sql)
 una sola vez para crear esta tabla hija. Los documentos nuevos se guardan en

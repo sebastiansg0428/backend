@@ -126,7 +126,8 @@ test('rutas activas preservan limpieza y conexiones ante fallos transaccionales'
                     };
                 });
                 const datos = {
-                    contenido: 'Respuesta institucional de prueba', estado: 'Pendiente',
+                    contenido: 'Respuesta institucional de prueba',
+                    motivo_excepcion: 'Dependencia sin funcionario disponible.', estado: 'Pendiente',
                     codigo: 'prueba', nombre: 'Prueba', categoria_general: 'especial',
                     dias: 1, tipo_dias: 'calendario', fundamento_legal: 'Prueba',
                     vigente_desde: '2099-01-01', tipo_tramite_id: '1',

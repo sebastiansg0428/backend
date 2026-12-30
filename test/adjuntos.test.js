@@ -110,6 +110,7 @@ test('valida la estructura PDF en radicacion y respuestas sin alterar el almacen
     const subir = (ruta, contenidos, campo = 'archivos', tipoComunicacion = 'Externa', destino = '2', cambios = {}) => {
         const form = new FormData();
         form.append('contenido', 'Respuesta institucional de prueba');
+        form.append('motivo_excepcion', 'Dependencia sin funcionario disponible.');
         form.append('asunto_documento', 'Prueba PDF');
         form.append('remitente_nombre', 'Remitente');
         form.append('remitente_documento', '123');

@@ -1781,6 +1781,10 @@ app.post(
         if (!req.files?.length) {
             return responderError(res, 400, 'Adjunta al menos un archivo PDF.');
         }
+        // El Administrador responde solo como excepción y debe justificarla (FEAT-117).
+        const esExcepcion = req.usuario.rol === 'administrador';
+        const motivoExcepcion = esExcepcion && typeof req.body.motivo_excepcion === 'string'
+            ? req.body.motivo_excepcion.replace(/\r\n/g, '\n').trim() : '';
         let connection;
         let reversionIntentada = false;
         try {
@@ -1909,6 +1913,11 @@ app.post(
                 await connection.rollback(); (req.files || []).forEach(eliminarArchivoSubido);
                 return responderError(res, 409, 'Este radicado ya fue respondido.');
             }
+            if (esExcepcion && (motivoExcepcion.length < 10 || motivoExcepcion.length > 2000)) {
+                reversionIntentada = true;
+                await connection.rollback(); (req.files || []).forEach(eliminarArchivoSubido);
+                return responderError(res, 400, 'Indica el motivo por el que respondes en nombre de la dependencia (10 a 2.000 caracteres).');
+            }
             if (!idAsignacion) await cancelarTrasladoPendiente(connection, req, numeroRadicado);
             const [existente] = await connection.execute(
                 radicados[0].destino_todas_dependencias && esGlobalConRespuesta(radicados[0])
@@ -1978,7 +1987,9 @@ app.post(
                 dependenciaId: dependenciaEventoId,
                 dependenciaNombre: dependenciaEventoNombre,
                 radicadoDependenciaId: idAsignacion,
-                motivo: 'Respuesta institucional enviada.'
+                motivo: esExcepcion
+                    ? `Respuesta registrada por el Administrador en nombre de ${dependenciaEventoNombre || 'la dependencia responsable'}. Motivo: ${motivoExcepcion}`
+                    : 'Respuesta institucional enviada.'
             });
             if (req.files?.length) {
                 await registrarEventoRadicado(connection, req, {

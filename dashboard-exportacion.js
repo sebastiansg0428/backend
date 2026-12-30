@@ -5,6 +5,16 @@ const { EVENTOS_RADICADO } = require('./audit-log');
 const MAX_RADICADOS_EXPORTACION = 100000;
 const MAX_EVENTOS_EXPORTACION = 300000;
 const ESTADOS_PENDIENTES = ['recibido', 'en trámite', 'pendiente'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+    'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+// Con la misma clave que muestra la hoja Auditoría, para poder buscarlos allí.
+const EJEMPLOS_EVENTOS = [
+    'radicado_creado: se recibió y registró el radicado.',
+    'radicado_asignado: se envió a una dependencia.',
+    'documentos_radicado_adjuntados: se adjuntaron sus documentos PDF.',
+    'traslado_solicitado: la dependencia pidió enviarlo a otra.',
+    'respuesta_enviada: la dependencia registró la respuesta.'
+];
 
 const CONDICION_ACTIVO = `COALESCE(r.requiere_respuesta, 1) <> 0
     AND LOWER(TRIM(COALESCE(r.estado, ''))) NOT IN ('respondido', 'entregado', 'enterado')`;
@@ -168,14 +178,33 @@ function formatearFechaHoraBogota(valor) {
     return `${partes.day}-${partes.month}-${partes.year} ${partes.hour}:${partes.minute}:${partes.second}`;
 }
 
-function describirFiltros(opciones, radicados) {
+// Cambia el mes de DD-MM-AAAA por su nombre: 15-diciembre-2026.
+function conNombreDeMes(fecha) {
+    return fecha.replace(/^(\d{2})-(\d{2})-(\d{4})/,
+        (_, dia, mes, ano) => `${dia}-${MESES[Number(mes) - 1]}-${ano}`);
+}
+
+// Fecha real de Excel, para que el filtro de la hoja ordene bien. Se ve 30-dic-2026.
+function fechaExcel(valor) {
+    const coincidencia = /^\d{4}-\d{2}-\d{2}/.exec(String(valor ?? '').trim());
+    return coincidencia ? new Date(`${coincidencia[0]}T00:00:00Z`) : '';
+}
+
+function formatoFechaCorta(hoja, columna) {
+    hoja.getColumn(columna).eachCell((celda, fila) => {
+        if (fila <= 2) return;
+        // Sin código de idioma: con los de español, Excel escribe «dic.» con punto.
+        celda.numFmt = 'dd-mmm-yyyy';
+        celda.alignment = { horizontal: 'left' };
+    });
+}
+
+function describirFiltros(opciones) {
     const filtros = [];
     if (opciones.estado) filtros.push(`Estado: ${etiquetaEstadoExportacion(opciones.estado)}`);
     if (opciones.dependenciaId) {
-        const nombres = [...new Set(radicados
-            .map(({ dependencia_destino }) => dependencia_destino)
-            .filter(Boolean))];
-        filtros.push(`Dependencia: ${nombres.join(', ') || `ID ${opciones.dependenciaId}`}`);
+        filtros.push(`Dependencia: ${opciones.dependenciaNombre || `ID ${opciones.dependenciaId}`} ` +
+            '(incluye los enviados a todas las dependencias)');
     }
     if (opciones.tipoComunicacion) {
         filtros.push(`Comunicación: ${opciones.tipoComunicacion}`);
@@ -210,20 +239,22 @@ function crearInformeEjecutivo(libro, { opciones, indicadores, radicados, audito
     hoja.getCell('A1').alignment = { vertical: 'middle' };
     hoja.getRow(1).height = 28;
 
-    const agregarSeccion = (titulo, contenido) => {
+    const agregarSeccion = (titulo, contenido, altura = 34) => {
         const fila = hoja.addRow([titulo, valorExcel(contenido)]);
         fila.getCell(1).font = { bold: true, color: { argb: 'FF334155' } };
         fila.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+        fila.getCell(1).alignment = { vertical: 'top' };
         fila.getCell(2).alignment = { wrapText: true, vertical: 'top' };
-        fila.height = 34;
+        fila.height = altura;
     };
 
     agregarSeccion(
         'Periodo analizado',
-        `Del ${formatearFecha(opciones.desde)} al ${formatearFecha(opciones.hasta)} (hora de Bogotá).`
+        `${conNombreDeMes(formatearFecha(opciones.desde))} hasta ` +
+        `${conNombreDeMes(formatearFecha(opciones.hasta))} (hora de Bogotá).`
     );
-    agregarSeccion('Generado en', formatearFechaHoraBogota(generadoEn));
-    agregarSeccion('Filtros aplicados', describirFiltros(opciones, radicados));
+    agregarSeccion('Generado en', conNombreDeMes(formatearFechaHoraBogota(generadoEn)));
+    agregarSeccion('Filtros aplicados', describirFiltros(opciones));
     hoja.addRow([]);
     agregarSeccion(
         'Resumen general',
@@ -236,7 +267,10 @@ function crearInformeEjecutivo(libro, { opciones, indicadores, radicados, audito
     agregarSeccion(
         'Auditoría',
         `Se exportaron ${auditoria.length} eventos de auditoría. Un evento representa una acción ` +
-        'registrada sobre un radicado; un radicado puede tener varios eventos.'
+        'registrada sobre un radicado; un radicado puede tener varios eventos.\n' +
+        `Ejemplos:\n${EJEMPLOS_EVENTOS.map(ejemplo => `• ${ejemplo}`).join('\n')}`,
+        // Dos líneas de texto, el título y una línea por ejemplo.
+        (3 + EJEMPLOS_EVENTOS.length) * 15.5
     );
     const vencidos = alertas.filter(({ tipo_alerta }) => tipo_alerta === 'Vencido').length;
     const porVencer = alertas.filter(({ tipo_alerta }) => tipo_alerta === 'Por vencer').length;
@@ -305,10 +339,10 @@ function crearLibroExcel({ opciones, indicadores, radicados, auditoria, alertas 
     const resumen = libro.addWorksheet('Resumen');
     estilizarHoja(resumen, 'Informe de gestión de radicados', ['Indicador', 'Valor']);
     agregarFilas(resumen, [
-        ['Periodo desde', opciones.desde],
-        ['Periodo hasta', opciones.hasta],
-        ['Generado en', formatearFechaHoraBogota(generadoEn)],
-        ['Filtros aplicados', describirFiltros(opciones, radicados)],
+        ['Periodo desde', conNombreDeMes(formatearFecha(opciones.desde))],
+        ['Periodo hasta', conNombreDeMes(formatearFecha(opciones.hasta))],
+        ['Generado en', conNombreDeMes(formatearFechaHoraBogota(generadoEn))],
+        ['Filtros aplicados', describirFiltros(opciones)],
         [],
         ['Radicados recibidos', indicadores.total],
         ['Pendientes', indicadores.pendientes],
@@ -323,6 +357,10 @@ function crearLibroExcel({ opciones, indicadores, radicados, auditoria, alertas 
         ['Eventos de auditoría exportados', auditoria.length]
     ]);
     ajustarAnchos(resumen, [36, 95]);
+    // Excel lleva los números al borde derecho: en una columna tan ancha no se veían.
+    resumen.getColumn(2).eachCell((celda, fila) => {
+        if (fila > 2) celda.alignment = { horizontal: 'left' };
+    });
 
     const hojaRadicados = libro.addWorksheet('Radicados');
     const columnasRadicados = [
@@ -342,11 +380,12 @@ function crearLibroExcel({ opciones, indicadores, radicados, auditoria, alertas 
         radicado.fundamento_legal,
         radicado.dias_aplicados,
         radicado.tipo_dias,
-        radicado.fecha_limite,
+        fechaExcel(radicado.fecha_limite),
         formatearFechaHoraLocal(radicado.fecha_respuesta),
         Number(radicado.traslado_pendiente) ? 'Sí' : 'No'
     ]));
     ajustarAnchos(hojaRadicados, [22, 22, 20, 28, 18, 30, 55, 14, 16, 16, 22, 18]);
+    formatoFechaCorta(hojaRadicados, 10);
 
     const hojaAuditoria = libro.addWorksheet('Auditoría');
     const columnasAuditoria = [
@@ -378,12 +417,13 @@ function crearLibroExcel({ opciones, indicadores, radicados, auditoria, alertas 
         alerta.numero_radicado,
         alerta.tipo_alerta,
         alerta.estado,
-        formatearFecha(alerta.fecha_limite),
+        fechaExcel(alerta.fecha_limite),
         formatearFechaHoraLocal(alerta.fecha_recepcion),
         alerta.dependencia_destino,
         alerta.dias_aplicados
     ]));
     ajustarAnchos(hojaAlertas, [22, 22, 18, 16, 22, 30, 14]);
+    formatoFechaCorta(hojaAlertas, 4);
 
     return libro;
 }
@@ -407,6 +447,12 @@ async function exportarDashboard({ pool, query, ahora = new Date() }) {
         connection = await pool.getConnection();
         await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         await connection.query('START TRANSACTION READ ONLY');
+
+        if (opciones.dependenciaId !== null) {
+            const [dependencias] = await connection.execute(
+                'SELECT nombre FROM dependencias WHERE id = ?', [opciones.dependenciaId]);
+            opciones.dependenciaNombre = dependencias[0]?.nombre;
+        }
 
         const [indicadoresRows] = await connection.execute(
             `SELECT
@@ -516,6 +562,7 @@ async function exportarDashboard({ pool, query, ahora = new Date() }) {
 module.exports = {
     MAX_RADICADOS_EXPORTACION,
     MAX_EVENTOS_EXPORTACION,
+    enteroOpcional,
     opcionesExportacion,
     construirFiltroExportacion,
     formatearFecha,

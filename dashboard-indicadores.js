@@ -1,7 +1,9 @@
 const express = require('express');
 const { agregarDias, obtenerFechaLocal } = require('./semaforo');
 const { permitirRoles } = require('./auth');
-const { exportarDashboard } = require('./dashboard-exportacion');
+const {
+    construirFiltroExportacion, enteroOpcional, exportarDashboard
+} = require('./dashboard-exportacion');
 
 function validarFecha(valor, nombre) {
     if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
@@ -25,8 +27,14 @@ function opcionesDashboard(query, ahora = new Date()) {
     };
 }
 
-const FILTRO_FECHA = `r.fecha_hora_recepcion >= CONCAT(?, ' 00:00:00')
-    AND r.fecha_hora_recepcion < DATE_ADD(CONCAT(?, ' 00:00:00'), INTERVAL 1 DAY)`;
+// FEAT-118: solo dependencia y tipo filtran la pantalla; los demás son del Excel.
+function filtrosDashboard(query) {
+    const tipoComunicacion = query.tipo_comunicacion || null;
+    if (tipoComunicacion !== null && !['interna', 'externa'].includes(tipoComunicacion)) {
+        throw new TypeError('tipo_comunicacion debe ser interna o externa.');
+    }
+    return { dependenciaId: enteroOpcional(query, 'dependencia_id'), tipoComunicacion };
+}
 
 const CONDICION_ACTIVO = `COALESCE(r.requiere_respuesta, 1) <> 0
     AND LOWER(TRIM(COALESCE(r.estado, ''))) NOT IN ('respondido', 'entregado', 'enterado')`;
@@ -76,8 +84,11 @@ function crearRouterDashboard({ pool }) {
 
     router.get('/dashboard/indicadores', establecerNoStore, permitirRoles('administrador'), async (req, res) => {
         let opciones;
+        let filtro;
         try {
-            opciones = opcionesDashboard(req.query);
+            opciones = { ...opcionesDashboard(req.query), ...filtrosDashboard(req.query) };
+            // El mismo filtro del Excel, para que ambos cuenten los mismos radicados.
+            filtro = construirFiltroExportacion({ ...opciones, actorId: null });
         } catch (error) {
             return res.status(400).json({ success: false, message: error.message });
         }
@@ -121,15 +132,14 @@ function crearRouterDashboard({ pool }) {
                         )), 0) AS respuestas_internas
                  FROM radicados r
                  LEFT JOIN radicado_terminos rt ON rt.numero_radicado = r.numero_radicado
-                 WHERE ${FILTRO_FECHA}`,
+                 WHERE ${filtro.sql}`,
                 [
                     opciones.hoy,
                     opciones.hoy,
                     opciones.limiteHabiles,
                     opciones.hoy,
                     opciones.limiteCalendario,
-                    opciones.desde,
-                    opciones.hasta
+                    ...filtro.valores
                 ]
             );
 
@@ -137,10 +147,10 @@ function crearRouterDashboard({ pool }) {
                 `SELECT COALESCE(NULLIF(TRIM(r.estado), ''), 'Sin estado') AS etiqueta,
                         COUNT(*) AS valor
                  FROM radicados r
-                 WHERE ${FILTRO_FECHA}
+                 WHERE ${filtro.sql}
                  GROUP BY COALESCE(NULLIF(TRIM(r.estado), ''), 'Sin estado')
                  ORDER BY valor DESC, etiqueta`,
-                [opciones.desde, opciones.hasta]
+                filtro.valores
             );
             const [comunicaciones] = await connection.execute(
                 `SELECT CASE
@@ -150,10 +160,10 @@ function crearRouterDashboard({ pool }) {
                         END AS etiqueta,
                         COUNT(*) AS valor
                  FROM radicados r
-                 WHERE ${FILTRO_FECHA}
+                 WHERE ${filtro.sql}
                  GROUP BY etiqueta
                  ORDER BY valor DESC, etiqueta`,
-                [opciones.desde, opciones.hasta]
+                filtro.valores
             );
             const [dependencias] = await connection.execute(
                 `SELECT COALESCE(NULLIF(TRIM(d.nombre), ''),
@@ -162,16 +172,21 @@ function crearRouterDashboard({ pool }) {
                         COUNT(*) AS valor
                  FROM radicados r
                  LEFT JOIN dependencias d ON d.id = r.dependencia_destino_id
-                 WHERE ${FILTRO_FECHA}
+                 WHERE ${filtro.sql}
                  GROUP BY etiqueta
                  ORDER BY valor DESC, etiqueta`,
-                [opciones.desde, opciones.hasta]
+                filtro.valores
             );
 
             await connection.commit();
             return res.json({
                 success: true,
-                filtros: { desde: opciones.desde, hasta: opciones.hasta },
+                filtros: {
+                    desde: opciones.desde,
+                    hasta: opciones.hasta,
+                    dependencia_id: opciones.dependenciaId,
+                    tipo_comunicacion: opciones.tipoComunicacion
+                },
                 indicadores: Object.fromEntries(
                     Object.entries(indicadoresRows[0] || {}).map(([clave, valor]) => [clave, Number(valor)])
                 ),
@@ -193,4 +208,4 @@ function crearRouterDashboard({ pool }) {
     return router;
 }
 
-module.exports = { crearRouterDashboard, opcionesDashboard, FILTRO_FECHA, establecerNoStore };
+module.exports = { crearRouterDashboard, opcionesDashboard, filtrosDashboard, establecerNoStore };

@@ -104,7 +104,13 @@ La respuesta exitosa es un archivo
 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` con las
 hojas `Informe ejecutivo`, `Resumen`, `Radicados`, `Auditoría` y `Alertas`. Las
 fechas se presentan como `DD-MM-AAAA` y las horas como `DD-MM-AAAA HH:mm:ss` en
-la zona horaria de Bogotá. La ruta requiere el rol
+la zona horaria de Bogotá. Desde el 2026-12-30, el periodo y la fecha de
+generación de `Informe ejecutivo` y `Resumen` llevan el mes con su nombre
+(`15-diciembre-2026`), la sección de auditoría incluye ejemplos de eventos y los
+valores de `Resumen` se alinean a la izquierda. `Fecha límite`, en `Radicados` y
+`Alertas`, es una fecha de Excel que se ve como `30-dic-2026`. El filtro de
+dependencia muestra su nombre y aclara que incluye los radicados enviados a todas
+las dependencias. La ruta requiere el rol
 `administrador`, responde con `Cache-Control: no-store` y rechaza periodos o
 filtros inválidos.
 

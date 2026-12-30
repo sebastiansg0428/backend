@@ -1068,6 +1068,14 @@ un contrato antiguo ligado a `ventanilla_unica_test` y requiere una adaptación
 separada antes de volver a autorizarlo. Las instrucciones de instancia,
 variables y limpieza están en [`TESTING.md`](TESTING.md).
 
+### Indicadores del dashboard
+
+`GET /api/dashboard/indicadores?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` es exclusivo
+del Administrador. Acepta `dependencia_id` (entero positivo) y
+`tipo_comunicacion` (`interna` o `externa`), ambos opcionales y con el mismo
+criterio que `GET /api/dashboard/exportar.xlsx`. Un filtro invalido responde
+`400`. Contrato: specs 096 y 118.
+
 ## Origenes permitidos (CORS)
 
 En `NODE_ENV=development` o `NODE_ENV=test`, si no defines

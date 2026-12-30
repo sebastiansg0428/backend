@@ -170,7 +170,7 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
              WHERE t.activo=TRUE AND l.vigente_desde<=CURRENT_DATE
                AND (l.vigente_hasta IS NULL OR l.vigente_hasta>=CURRENT_DATE) ORDER BY t.id LIMIT 1`);
         assert.ok(tramite, 'El esquema de prueba debe incluir un trámite con término vigente.');
-        const radicar = () => {
+        const radicar = (clave = randomUUID()) => {
             const form = new FormData();
             for (const [campo, valor] of Object.entries({
                 tipo_comunicacion: 'Interna', dependencia_remitente_id: origen.insertId,
@@ -181,13 +181,14 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
             form.append('archivos', new Blob([pdf], { type: 'application/pdf' }), 'ficticio.pdf');
             return fetch(`${url}/api/radicados`, {
                 method: 'POST', body: form, signal: AbortSignal.timeout(30000),
-                headers: { Authorization: `Bearer ${tokens[0]}`, 'Idempotency-Key': randomUUID() }
+                headers: { Authorization: `Bearer ${tokens[0]}`, 'Idempotency-Key': clave }
             });
         };
         const contar = async () => Number((await pool.query('SELECT COUNT(*) AS n FROM radicados'))[0][0].n);
         const previos = await contar();
         const obtener = pool.getConnection.bind(pool);
         let desactivar = null;
+        let coincidencia = null;
         st.mock.method(pool, 'getConnection', async () => {
             const conexion = await obtener();
             const ejecutar = conexion.execute.bind(conexion);
@@ -197,6 +198,7 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
                     desactivar = null;
                     await pool.execute(`UPDATE ${tabla} SET activo=0 WHERE id=?`, [id]);
                 }
+                if (coincidencia && sql.includes('INSERT INTO intentos_radicacion')) await coincidencia();
                 return ejecutar(sql, valores);
             };
             return conexion;
@@ -211,13 +213,44 @@ test('recepcion HTTP/MySQL: vigencia segura, medicion y recuperacion con fixture
             assert.equal(desactivar, null);
         }
         assert.equal(await contar(), previos);
-        const simultaneas = await Promise.all(Array.from({ length: 5 }, radicar));
+        const simultaneas = await Promise.all(Array.from({ length: 5 }, () => radicar()));
         for (const respuesta of simultaneas) {
             assert.equal(respuesta.status, 200, await respuesta.clone().text());
         }
         const numeros = await Promise.all(simultaneas.map(async r => (await r.json()).radicado));
         assert.equal(new Set(numeros).size, 5);
         assert.equal(await contar(), previos + 5);
+        // Retiene la primera reserva hasta que llegue otra (o 500 ms si la cuenta ya
+        // las pone en fila): así el deadlock no depende del azar. Con intentos guardados,
+        // la limpieza de vencidos las pondría en fila y ocultaría el fallo.
+        const coincidir = async () => {
+            await pool.query('DELETE FROM intentos_radicacion');
+            let llegadas = 0;
+            let abrir;
+            const otra = new Promise(resolve => { abrir = resolve; });
+            coincidencia = () => {
+                if (++llegadas === 2) abrir();
+                return Promise.race([otra, new Promise(resolve => setTimeout(resolve, 500))]);
+            };
+        };
+        await st.test('FIX-119: la misma cuenta radica en simultáneo sin deadlock', async () => {
+            await coincidir();
+            const respuestas = await Promise.all(Array.from({ length: 5 }, () => radicar()));
+            assert.deepEqual(respuestas.map(r => r.status), [200, 200, 200, 200, 200]);
+            const distintos = await Promise.all(respuestas.map(async r => (await r.json()).radicado));
+            assert.equal(new Set(distintos).size, 5);
+            assert.equal(await contar(), previos + 10);
+        });
+        await st.test('FIX-119: la misma clave en simultáneo crea un solo radicado', async () => {
+            await coincidir();
+            const clave = randomUUID();
+            const respuestas = await Promise.all([radicar(clave), radicar(clave)]);
+            assert.deepEqual(respuestas.map(r => r.status), [200, 200]);
+            const iguales = await Promise.all(respuestas.map(async r => (await r.json()).radicado));
+            assert.equal(iguales[0], iguales[1]);
+            assert.equal(await contar(), previos + 11);
+        });
+        coincidencia = null;
     });
     entorno.marcarVerificada();
 });

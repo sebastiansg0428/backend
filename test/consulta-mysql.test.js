@@ -200,6 +200,43 @@ test('HTTP y MySQL aislados: paginas, permisos, PDFs, respuesta, Enterado y glob
         return respuesta.json();
     };
     assert.deepEqual((await criticosAgrupados('')).resumen, { total: 32, hoy: 32, criticos: 4, por_vencer: 1, vencidos: 3 });
+    // FEAT-118: el dashboard y su enlace «Ver radicados» cuentan los mismos radicados.
+    const totalDashboard = async filtros => {
+        const respuesta = await solicitar(0, `/api/dashboard/indicadores?desde=${hoy}&hasta=${hoy}${filtros}`);
+        assert.equal(respuesta.status, 200);
+        const { indicadores, distribuciones } = await respuesta.json();
+        for (const lista of Object.values(distribuciones)) {
+            assert.equal(lista.reduce((suma, { valor }) => suma + valor, 0), indicadores.total);
+        }
+        return indicadores.total;
+    };
+    for (const [dependencia, tipo, esperado] of [
+        ['', '', 32], [dependencias[0], '', 31], [dependencias[1], '', 2],
+        [dependencias[1], 'externa', 2], [dependencias[0], 'interna', 0]
+    ]) {
+        assert.equal(await totalDashboard(`&dependencia_id=${dependencia}&tipo_comunicacion=${tipo}`), esperado);
+        const listado = await criticosAgrupados(`&desde=${hoy}&hasta=${hoy}&tipo_comunicacion=${tipo}` +
+            (dependencia ? `&alcance_dependencia=recibidos&dependencia_busqueda_id=${dependencia}` : ''));
+        assert.equal(listado.total, esperado);
+    }
+    // El funcionario cuenta en su bandeja los mismos radicados que el dashboard de su dependencia.
+    for (const [indice, dependencia] of [[2, dependencias[0]], [3, dependencias[1]]]) {
+        const bandeja = await solicitar(indice, `/api/radicados?pagina=1&desde=${hoy}&hasta=${hoy}`);
+        assert.equal(bandeja.status, 200);
+        assert.equal((await bandeja.json()).total, await totalDashboard(`&dependencia_id=${dependencia}`));
+    }
+    // El Excel nombra la dependencia filtrada, aunque también traiga radicados globales.
+    const excel = await solicitar(0,
+        `/api/dashboard/exportar.xlsx?desde=${hoy}&hasta=${hoy}&dependencia_id=${dependencias[1]}`);
+    assert.equal(excel.status, 200);
+    const libro = new (require('exceljs').Workbook)();
+    await libro.xlsx.load(Buffer.from(await excel.arrayBuffer()));
+    assert.equal(libro.getWorksheet('Informe ejecutivo').getCell('B4').value,
+        `Dependencia: ${prefijo}-B (incluye los enviados a todas las dependencias)`);
+    assert.equal(libro.getWorksheet('Radicados').rowCount, 4);
+    assert.ok(libro.getWorksheet('Alertas').getCell('D3').value instanceof Date);
+    assert.equal((await solicitar(0, '/api/dashboard/indicadores?dependencia_id=0')).status, 400);
+    assert.equal((await solicitar(1, '/api/dashboard/indicadores')).status, 403);
     const criticosCompletos = await criticosAgrupados('&criticos=1');
     assert.deepEqual(criticosCompletos.resumen, { total: 32, hoy: 32, criticos: 4, por_vencer: 1, vencidos: 3 });
     assert.equal(criticosCompletos.total, 4);

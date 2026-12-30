@@ -421,6 +421,10 @@ app.post('/api/radicados', permitirRoles('administrador', 'ventanilla'), validar
             // vez de fallar porque cambió desde la primera lectura.
             await conexionIntento.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             await conexionIntento.beginTransaction();
+            // FIX-119: la reserva toma por clave foránea un bloqueo compartido de la cuenta
+            // y la revalidación final pide el exclusivo. Tomarlo primero evita el deadlock.
+            await conexionIntento.execute(
+                'SELECT id FROM usuarios WHERE id = ? FOR UPDATE', [req.usuario.id]);
             const concurrente = await reservarIntento(conexionIntento, req, huella);
             if (concurrente) {
                 archivos.forEach(eliminarArchivoSubido);

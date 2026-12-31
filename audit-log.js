@@ -19,7 +19,9 @@ const EVENTOS_RADICADO = new Set([
     'entrega_estado_restaurado',
     'respuesta_publicada_portal',
     'respuesta_retirada_portal',
-    'dependencia_responsable_corregida'
+    'dependencia_responsable_corregida',
+    'comprobante_pin_consultado',
+    'pin_portal_generado'
 ]);
 
 function fechaUTC(fecha = new Date()) {

@@ -1,7 +1,7 @@
 ---
 id: FEAT-117
 title: Respuesta excepcional del Administrador con motivo obligatorio
-status: proposed
+status: completed
 risk: medium
 repositories:
   - backend
@@ -77,7 +77,12 @@ Ver `ventanilla/specs/105-respuesta-excepcional-administrador.md`.
 - `npm test`: 370 aprobadas, 13 omitidas (requieren MariaDB), 0 fallidas.
 - `npm run test:mysql` en la instancia exclusiva `127.0.0.1:3307`: 56 aprobadas, 0
   fallidas, sin bases remanentes.
-- Revisión humana: pendiente.
+- Revisión humana aprobada por el responsable el 2026-12-30:
+  - Administrador en un externo: envío bloqueado sin motivo y sin PDF, respuesta guardada
+    y motivo visible en la trazabilidad.
+  - Funcionario en un global: el formulario no pide motivo.
+  - Administrador en un global: solo se vio la acción **Responder**. El envío en globales y
+    el bloqueo en internos individuales quedan cubiertos por las pruebas automáticas.
 
 # Despliegue y rollback
 

@@ -640,23 +640,35 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
     const reimpresionFuncionario = await fetch(`${base}/api/public/portal/reimpresion/${numero}`, {
         headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionario}` },
     });
-    assert.equal(reimpresionFuncionario.status, 200);
-    assert.deepEqual(await reimpresionFuncionario.json(), {
-        success: true, numero_radicado: numero, portal_pin: acceso.pin,
-    });
+    assert.equal(reimpresionFuncionario.status, 403);
+    assert.equal((await reimpresionFuncionario.text()).includes(acceso.pin), false);
     const reimpresionFuncionarioAjeno = await fetch(`${base}/api/public/portal/reimpresion/${numero}`, {
         headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionarioAjeno}` },
     });
-    assert.equal(reimpresionFuncionarioAjeno.status, 404);
+    assert.equal(reimpresionFuncionarioAjeno.status, 403);
     const reimpresionGlobalResponsable = await fetch(`${base}/api/public/portal/reimpresion/${numeroGlobal}`, {
         headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionario}` },
     });
-    assert.equal(reimpresionGlobalResponsable.status, 200);
-    assert.equal((await reimpresionGlobalResponsable.json()).portal_pin, accesoGlobal.pin);
+    assert.equal(reimpresionGlobalResponsable.status, 403);
+    assert.equal((await reimpresionGlobalResponsable.text()).includes(accesoGlobal.pin), false);
     const reimpresionGlobalAjena = await fetch(`${base}/api/public/portal/reimpresion/${numeroGlobal}`, {
         headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenFuncionarioAjeno}` },
     });
     assert.equal(reimpresionGlobalAjena.status, 403);
+    const reimpresionGlobalVentanilla = await fetch(`${base}/api/public/portal/reimpresion/${numeroGlobal}`, {
+        headers: { Origin: headers.Origin, Authorization: `Bearer ${tokenInterno}` },
+    });
+    assert.equal(reimpresionGlobalVentanilla.status, 200);
+    assert.equal((await reimpresionGlobalVentanilla.json()).portal_pin, accesoGlobal.pin);
+    // SEC-120: un evento por cada PIN entregado, ninguno por los rechazos y nunca el PIN.
+    const [consultasPin] = await pool.execute(
+        `SELECT * FROM historial_radicado WHERE event_type='comprobante_pin_consultado' ORDER BY id`
+    );
+    assert.deepEqual(consultasPin.map(e => [e.numero_radicado, e.actor_id, e.actor_role]), [
+        [numero, actor.insertId, 'ventanilla'], [numeroGlobal, actor.insertId, 'ventanilla'],
+    ]);
+    const historialPin = JSON.stringify(consultasPin);
+    assert.equal(historialPin.includes(acceso.pin) || historialPin.includes(accesoGlobal.pin), false);
     const [[conteoRadicado]] = await pool.execute(
         'SELECT COUNT(*) AS total FROM radicados WHERE numero_radicado=?', [numero]
     );
@@ -767,5 +779,28 @@ test('portal externo autentica, protege PDF y cierra entrega con idempotencia hi
         'SELECT COUNT(*) AS total FROM entregas_web_ciudadano WHERE numero_radicado=?', [numero]
     );
     assert.equal(Number(conteoTrasVersionObsoleta.total), 1);
+
+    // SEC-120: la rotación por HTTP queda en el historial, sin ningún PIN.
+    const [administrador] = await pool.execute(
+        `INSERT INTO usuarios(nombre,email,password,rol,dependencia_id,activo)
+         VALUES ('Administrador portal','administrador-portal@example.test','no-utilizable','administrador',NULL,1)`
+    );
+    const rotarPorHttp = token => fetch(`${base}/api/public/portal/pin`, {
+        method: 'POST',
+        headers: { ...headers, Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ numero_radicado: numero, rotar: true })
+    });
+    assert.equal((await rotarPorHttp(tokenInterno)).status, 403);
+    assert.equal((await rotarPorHttp(tokenFuncionario)).status, 403);
+    const rotacionHttp = await rotarPorHttp(crearSesion(administrador.insertId, 'no-utilizable'));
+    assert.equal(rotacionHttp.status, 200);
+    const pinRotado = await rotacionHttp.json();
+    assert.equal(pinRotado.version, 3);
+    const [rotaciones] = await pool.execute(
+        `SELECT * FROM historial_radicado WHERE event_type='pin_portal_generado'`
+    );
+    assert.deepEqual(rotaciones.map(e => [e.numero_radicado, e.actor_id, e.actor_role]),
+        [[numero, administrador.insertId, 'administrador']]);
+    assert.equal(JSON.stringify(rotaciones).includes(pinRotado.pin), false);
     entorno.marcarVerificada();
 });

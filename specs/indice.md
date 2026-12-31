@@ -43,9 +43,10 @@ separada y no como estado.
 | FEAT-114 | [Tarjetas «Por vencer» y «Vencidos» y filtros de la bandeja](114-tarjetas-y-filtros-bandeja.md) | completed | — | API, frontend, pruebas |
 | SEC-115 | [Remediación de los hallazgos bajos de auditoría, lote 14](115-remediacion-seguridad-lote-14.md) | completed | — | API, seguridad, frontend, pruebas |
 | FEAT-116 | [PDF obligatorio al responder un radicado](116-pdf-obligatorio-en-respuesta.md) | completed | — | API, frontend, pruebas |
-| FEAT-117 | [Respuesta excepcional del Administrador con motivo](117-respuesta-excepcional-administrador.md) | proposed | — | API, permisos, frontend, pruebas |
+| FEAT-117 | [Respuesta excepcional del Administrador con motivo](117-respuesta-excepcional-administrador.md) | completed | — | API, permisos, frontend, pruebas |
 | FEAT-118 | [Filtros de dependencia y tipo en los indicadores del dashboard](118-filtros-indicadores-dashboard.md) | completed | — | API, frontend, pruebas |
 | FIX-119 | [Deadlock al radicar en simultáneo con la misma cuenta](119-deadlock-radicacion-simultanea.md) | completed | — | API, concurrencia, pruebas |
+| SEC-120 | [El Funcionario no recibe el PIN del portal y cada consulta queda registrada](120-pin-portal-solo-ventanilla.md) | completed | — | API, permisos, auditoría, frontend, pruebas |
 
 Las specs heredadas sin front matter uniforme se conservan en su formato actual;
 su normalización de metadatos es una tarea documental separada y no cambia el

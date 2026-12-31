@@ -9,7 +9,6 @@ const limitesLogin = require('./limites-login');
 const {
     permitirRoles, crearMiddlewareAutorizarGestionRadicado, revalidarCuentaParaCommit
 } = require('./auth');
-const { esGlobalExterno, puedeVerContenidoGlobal } = require('./globales');
 const { registrarEventoRadicado } = require('./audit-log');
 
 const DURACION_TOKEN_MS = 15 * 60 * 1000;
@@ -689,7 +688,8 @@ function crearRouterPortalPublico({
 function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones = new Map() } = {}) {
     const router = express.Router();
     const autorizarGestionConPool = crearMiddlewareAutorizarGestionRadicado(pool);
-    router.get('/reimpresion/:numero_radicado', permitirRoles('administrador', 'ventanilla', 'funcionario'), autorizarGestionConPool, async (req, res, next) => {
+    // SEC-120: el PIN identifica al ciudadano; quien responde no debe recibirlo.
+    router.get('/reimpresion/:numero_radicado', permitirRoles('administrador', 'ventanilla'), autorizarGestionConPool, async (req, res, next) => {
         let connection;
         try {
             const numero = normalizarRadicado(req.params.numero_radicado);
@@ -701,8 +701,7 @@ function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones =
                 return res.status(403).json({ success: false, message: 'La cuenta o su dependencia ya no esta activa.' });
             }
             const [filas] = await connection.execute(
-                `SELECT p.pin_cifrado,r.tipo_comunicacion,r.destino_todas_dependencias,
-                        r.requiere_respuesta,r.dependencia_responsable_id
+                `SELECT p.pin_cifrado,r.tipo_comunicacion
                   FROM portal_accesos_radicado p
                   JOIN radicados r ON r.numero_radicado=p.numero_radicado
                   WHERE p.numero_radicado=? LIMIT 1 FOR UPDATE`, [numero]
@@ -710,19 +709,19 @@ function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones =
             if (!filas.length || String(filas[0].tipo_comunicacion).trim().toLowerCase() !== 'externa') {
                 throw fallo(409, 'La reimpresion con QR y PIN solo aplica a radicados externos nuevos.');
             }
-            if (esGlobalExterno(filas[0]) && !puedeVerContenidoGlobal({
-                rol: req.usuario.rol,
-                dependenciaId: req.usuario.dependencia_id,
-                responsableId: filas[0].dependencia_responsable_id,
-            })) {
-                throw fallo(403, 'El PIN de un global externo solo puede reimprimirlo la dependencia responsable.');
-            }
             if (!filas[0].pin_cifrado) {
                 throw fallo(409, 'Este radicado fue creado antes de habilitar la reimpresion segura; usa su comprobante inicial.');
             }
+            const pin = descifrarPin(filas[0].pin_cifrado);
+            // Si la consulta no queda registrada, el PIN no se entrega.
+            await registrarEventoRadicado(connection, req, {
+                numeroRadicado: numero,
+                tipo: 'comprobante_pin_consultado',
+                motivo: 'Se abrió el comprobante con el PIN de consulta del ciudadano.'
+            });
             await connection.commit();
             res.set('Cache-Control', 'no-store');
-            return res.json({ success: true, numero_radicado: numero, portal_pin: descifrarPin(filas[0].pin_cifrado) });
+            return res.json({ success: true, numero_radicado: numero, portal_pin: pin });
         } catch (error) {
             if (connection) {
                 try { await connection.rollback(); } catch { /* conserva el error original */ }
@@ -740,6 +739,14 @@ function crearRouterPortalAdministracion({ pool = poolPredeterminado, sesiones =
             connection = await pool.getConnection();
             await connection.beginTransaction();
             const resultado = await emitirPinPortal(connection, numero, { rotar: req.body.rotar === true });
+            // Si no queda registrado, el PIN anterior sigue vigente.
+            await registrarEventoRadicado(connection, req, {
+                numeroRadicado: resultado.numero_radicado,
+                tipo: 'pin_portal_generado',
+                motivo: resultado.version > 1
+                    ? 'Se rotó el PIN de consulta del ciudadano; el anterior dejó de funcionar.'
+                    : 'Se generó el primer PIN de consulta del ciudadano.'
+            });
             await connection.commit();
             invalidarSesiones(sesiones, numero);
             return res.json({ success: true, numero_radicado: resultado.numero_radicado,

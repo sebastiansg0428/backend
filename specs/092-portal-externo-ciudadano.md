@@ -369,7 +369,8 @@ disponible solo para generar el comprobante inicial.
 El cifrado usa AES-256-GCM, formato versionado `v1`, y la clave de 32 bytes se
 lee desde `PORTAL_PIN_ENCRYPTION_KEY`, que debe configurarse fuera del
 repositorio. La ruta interna
-`GET /api/public/portal/reimpresion/:numero_radicado` exige sesión y los roles
+`GET /api/public/portal/reimpresion/:numero_radicado` (desde SEC-120, solo para
+Administrador y Ventanilla, con evento en el historial) exigía sesión y los roles
 Administrador, Ventanilla o Funcionario, además de la autorización existente
 sobre el radicado. Los funcionarios solo pueden reimprimir comprobantes de
 radicados dentro de su ámbito autorizado por dependencia. Devuelve solo el mismo
